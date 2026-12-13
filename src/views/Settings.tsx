@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   AlertTriangle,
   Check,
@@ -8,8 +8,10 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Trash2,
 } from 'lucide-react'
 import {
+  Avatar,
   Badge,
   Btn,
   CheckRow,
@@ -24,7 +26,7 @@ import {
   Tabs,
 } from '../components/ui'
 import { DEFAULT_SCOPES, useFanvueAuth } from '../auth'
-import { creator } from '../data'
+import { timeAgo, type StoreSummary } from '../live'
 import { THEMES, useTheme } from '../theme'
 import { checkStoreUrl, saveStoreUrl, useStoreUrl } from '../prefs'
 
@@ -32,11 +34,7 @@ type TabKey = 'accounts' | 'ai' | 'alerts' | 'safety' | 'brand'
 type Approval = 'auto' | 'threshold' | 'all'
 type Disclosure = 'handoff' | 'person' | 'custom'
 
-const teamSeed = [
-  { id: 't1', name: 'Mira Vale', email: 'mira@miravale.studio', role: 'Owner', access: 'All models' },
-  { id: 't2', name: 'Nia Okoro', email: 'nia@miravale.studio', role: 'Admin', access: 'Mira Vale only' },
-  { id: 't3', name: 'Sol Brandt', email: 'sol@miravale.studio', role: 'Member', access: 'Posting only' },
-]
+const dash = '—'
 
 const providers = [
   { id: 'openai', name: 'OpenAI', model: 'gpt-4.1', note: 'Vision on. Reads fan photos and videos.', configured: true },
@@ -85,15 +83,15 @@ export default function Settings() {
   /* accounts */
   const { state: fanvue, error: fanvueError, reload: reloadFanvue } = useFanvueAuth()
   const [test, setTest] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
-  const [mainAccount, setMainAccount] = useState('miravale')
   const { theme, setTheme } = useTheme()
   const { url: storeUrl } = useStoreUrl()
   const [storeDraft, setStoreDraft] = useState(storeUrl)
   const [storeError, setStoreError] = useState<string | null>(null)
   const [storeSaved, setStoreSaved] = useState(false)
-  const [invite, setInvite] = useState('')
-  const [team, setTeam] = useState(teamSeed)
   const [disconnectOpen, setDisconnectOpen] = useState(false)
+  const [dataFile, setDataFile] = useState<StoreSummary | null>(null)
+  const [dataFileError, setDataFileError] = useState<string | null>(null)
+  const [clearing, setClearing] = useState(false)
 
   /* ai */
   const [keys, setKeys] = useState<Record<string, string>>({ openai: '••••••••••••••••' })
@@ -149,6 +147,37 @@ export default function Settings() {
     }
   }
 
+  /* What the app saved from the connected account. */
+  const loadStore = useCallback(async () => {
+    try {
+      const res = await fetch('/api/store', { headers: { accept: 'application/json' } })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setDataFile((await res.json()) as StoreSummary)
+      setDataFileError(null)
+    } catch {
+      setDataFile(null)
+      setDataFileError('The API server did not answer, so the stored copy cannot be shown.')
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadStore()
+  }, [loadStore, fanvue?.profile?.handle])
+
+  const clearStore = async () => {
+    setClearing(true)
+    try {
+      const res = await fetch('/api/store', { method: 'DELETE', headers: { accept: 'application/json' } })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      setDataFile((await res.json()) as StoreSummary)
+      setDataFileError(null)
+    } catch {
+      setDataFileError('The API server did not answer. Nothing was removed.')
+    } finally {
+      setClearing(false)
+    }
+  }
+
   /* Keeps the store link valid before it is saved. */
   const saveStore = () => {
     const problem = checkStoreUrl(storeDraft)
@@ -163,22 +192,6 @@ export default function Settings() {
     navigator.clipboard?.writeText(storeUrl).catch(() => {})
     setCopied(true)
     window.setTimeout(() => setCopied(false), 2000)
-  }
-
-  const addMember = () => {
-    const email = invite.trim()
-    if (!email.includes('@')) return
-    setTeam((t) => [
-      ...t,
-      {
-        id: `t${t.length + 1}`,
-        name: email.split('@')[0],
-        email,
-        role: 'Member',
-        access: 'Posting only',
-      },
-    ])
-    setInvite('')
   }
 
   const headActions = (
@@ -198,7 +211,7 @@ export default function Settings() {
     <div className="page">
       <PageHead
         title="Settings"
-        lede="The connection, the team, the models and the rules that keep the account safe."
+        lede="The connection, the stored data and the rules that keep the account safe."
         actions={headActions}
       />
 
@@ -335,88 +348,96 @@ export default function Settings() {
                 </p>
               </Panel>
 
-              <Panel title="Accounts" hint="One switcher for every creator account you run">
-                <div className="stack">
-                  <div className="row row--between">
-                    <div>
-                      <div className="row">
-                        <span className="section-title" style={{ fontSize: 13 }}>
-                          Mira Vale
-                        </span>
-                        <span className="meta">@miravale</span>
-                        {mainAccount === 'miravale' ? <Badge tone="solid">Main</Badge> : null}
+              <Panel
+                title="Connected account"
+                hint="Every screen in this console reads this one account"
+                actions={
+                  <Badge tone={fanvue?.connected ? 'jade' : 'gilt'}>
+                    {fanvue?.connected ? 'Connected' : 'Not connected'}
+                  </Badge>
+                }
+              >
+                {fanvue?.connected ? (
+                  <>
+                    <div className="row" style={{ gap: 11 }}>
+                      <Avatar name={fanvue.profile?.name ?? fanvue.profile?.handle ?? 'Fanvue'} size="lg" />
+                      <div>
+                        <div className="row">
+                          <span className="section-title" style={{ fontSize: 13 }}>
+                            {fanvue.profile?.name ?? 'Name not returned'}
+                          </span>
+                          <Badge tone="solid">Main</Badge>
+                        </div>
+                        <div className="meta">
+                          {fanvue.profile?.handle ? `@${fanvue.profile.handle}` : 'Handle not returned'}
+                        </div>
                       </div>
-                      <p className="hint">1,842 subscribers. 214 chats in autopilot.</p>
                     </div>
-                    {mainAccount === 'miravale' ? (
-                      <span className="meta">Signed in</span>
-                    ) : (
-                      <Btn size="sm" variant="line" onClick={() => setMainAccount('miravale')}>
-                        Set as main
-                      </Btn>
-                    )}
-                  </div>
-                  <hr className="rule" />
-                  <div className="row row--between">
-                    <div>
-                      <div className="row">
-                        <span className="section-title" style={{ fontSize: 13 }}>
-                          Studio Nine
-                        </span>
-                        <span className="meta">@studionine</span>
-                        {mainAccount === 'studionine' ? <Badge tone="solid">Main</Badge> : null}
-                      </div>
-                      <p className="hint">Second account, posting only. No reply engine.</p>
+                    <div className="panel panel--plain" style={{ padding: '2px 14px', marginTop: 12 }}>
+                      <KV k="Account name" v={fanvue.profile?.name ?? 'not returned'} />
+                      <KV
+                        k="Handle"
+                        v={fanvue.profile?.handle ? `@${fanvue.profile.handle}` : 'not returned'}
+                      />
+                      <KV k="Account ID" v={fanvue.profile?.uuid ?? 'not returned'} />
+                      <KV k="Scopes granted" v={`${fanvue.scopes.length} granted`} />
                     </div>
-                    <Btn size="sm" variant="line" onClick={() => setMainAccount('studionine')}>
-                      Switch
-                    </Btn>
-                  </div>
-                </div>
+                    <p className="hint" style={{ marginTop: 10 }}>
+                      The name and handle come from the Fanvue sign-in. They are saved with the connection
+                      and shown in the rail, so the app always names the account it reads.
+                    </p>
+                  </>
+                ) : (
+                  <p className="hint" style={{ margin: 0 }}>
+                    Connect Fanvue above. The app reads the account name from the sign-in and shows it in
+                    every screen.
+                  </p>
+                )}
               </Panel>
             </div>
 
             <div className="stack stack--lg">
               <Panel
-                title="Team"
-                hint="Invite by email. Roles decide who can approve an offer."
-                actions={<Badge tone="quiet">{team.length}</Badge>}
+                title="Stored data"
+                hint="One file on this machine, kept under the connected account"
+                actions={
+                  <Badge tone={dataFile?.exists ? 'jade' : 'quiet'}>
+                    {dataFile?.exists ? 'Saved' : 'Empty'}
+                  </Badge>
+                }
               >
-                <div className="stack stack--sm">
-                  {team.map((m) => (
-                    <div key={m.id} className="row row--between" style={{ padding: '7px 0' }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontSize: 13 }}>{m.name}</div>
-                        <div className="meta" style={{ fontSize: 11.5 }}>
-                          {m.email}
-                        </div>
-                      </div>
-                      <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: 12.5 }}>{m.role}</div>
-                        <div className="meta" style={{ fontSize: 11.5 }}>
-                          {m.access}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
+                  <KV k="File" v={dataFile?.file ?? '.backstage-data.json'} />
+                  <KV k="Account" v={dataFile?.current?.name ?? dataFile?.current?.handle ?? dash} />
+                  <KV
+                    k="Last read"
+                    v={dataFile?.current?.updatedAt ? timeAgo(dataFile.current.updatedAt) : 'nothing read yet'}
+                  />
+                  <KV k="Chats" v={String(dataFile?.current?.counts.chats ?? 0)} />
+                  <KV k="Chats with messages" v={String(dataFile?.current?.counts.messages ?? 0)} />
+                  <KV k="Vault items" v={String(dataFile?.current?.counts.media ?? 0)} />
+                  <KV k="Posts" v={String(dataFile?.current?.counts.posts ?? 0)} />
+                  <KV k="Folders" v={String(dataFile?.current?.counts.folders ?? 0)} />
                 </div>
-                <hr className="rule" />
-                <Field label="Invite by email">
-                  <div className="row">
-                    <input
-                      className="input input--sm"
-                      type="email"
-                      placeholder="name@studio.com"
-                      value={invite}
-                      onChange={(e) => setInvite(e.target.value)}
-                    />
-                    <Btn size="sm" variant="line" onClick={addMember}>
-                      Invite
-                    </Btn>
-                  </div>
-                </Field>
-                <p className="hint" style={{ marginTop: 8 }}>
-                  A new person starts as a member and can only see the personas you tick for them.
+                {dataFileError ? (
+                  <p className="hint" style={{ color: 'var(--rouge)', marginTop: 10 }}>
+                    {dataFileError}
+                  </p>
+                ) : null}
+                <div className="row" style={{ marginTop: 12 }}>
+                  <Btn
+                    size="sm"
+                    variant="danger"
+                    icon={<Trash2 size={13} />}
+                    onClick={() => void clearStore()}
+                    disabled={!dataFile?.exists || clearing}
+                  >
+                    {clearing ? 'Clearing…' : 'Clear stored data'}
+                  </Btn>
+                </div>
+                <p className="hint" style={{ marginTop: 10 }}>
+                  Disconnect also clears this file. A new copy of the app starts with no data, and fills the
+                  file again when it connects.
                 </p>
               </Panel>
 

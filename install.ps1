@@ -55,7 +55,14 @@ try {
   Start-Sleep -Milliseconds 600
 } catch { }
 
-if (-not (Test-Path $Target)) { New-Item -ItemType Directory -Path $Target -Force | Out-Null }
+$freshTarget = -not (Test-Path $Target)
+if ($freshTarget) { New-Item -ItemType Directory -Path $Target -Force | Out-Null }
+
+# A new install carries no account data. The server writes .backstage-data.json
+# after this copy connects, under the name of that Fanvue account.
+if ($freshTarget) {
+  Remove-Item (Join-Path $Target '.backstage-data.json') -Force -ErrorAction SilentlyContinue
+}
 
 foreach ($folder in 'dist', 'server', 'desktop') {
   $from = Join-Path $Root $folder
@@ -103,7 +110,8 @@ function Write-InstalledEnv {
 }
 Write-InstalledEnv -Source (Join-Path $Root '.env') -Destination (Join-Path $Target '.env')
 
-# The session file is not copied: the installed app connects once, by itself.
+# The session and the collected data are not copied: the installed app
+# connects once and starts with an empty .backstage-data.json.
 
 # ------------------------------------------------------------------ icon ---
 

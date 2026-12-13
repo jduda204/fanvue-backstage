@@ -1,5 +1,6 @@
-/* Mock data for the prototype. Everything here stands in for the
-   Fanvue API and the app's own store. No network calls are made. */
+/* Sample data for the screens that have no Fanvue source yet. A connected
+   account never mixes with these rows: the rail and the top bar name the
+   account, and the top bar marks these screens as sample figures. */
 
 export const money = (n: number, compact = false) =>
   n.toLocaleString('en-US', {
@@ -10,14 +11,6 @@ export const money = (n: number, compact = false) =>
   })
 
 export const num = (n: number) => n.toLocaleString('en-US')
-
-export const creator = {
-  name: 'Mira Vale',
-  handle: 'miravale',
-  followers: 41_280,
-  subscribers: 1_842,
-  since: 'Feb 2024',
-}
 
 /* Procedural cover art: gradient + light leak, so mock media reads
    as film frames instead of empty boxes. */

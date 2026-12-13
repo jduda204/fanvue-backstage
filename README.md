@@ -38,11 +38,15 @@ missing). Enable the scopes the app asks for, then open **Settings → Connect F
 | Screen | Data |
 | --- | --- |
 | Inbox | Live Fanvue chats and messages (read only) |
+| Fans | Live Fanvue chats as fan rows (read only) |
 | Vault | Live media and folders |
 | Storefront | Live posts with a price |
-| Overview, Fans, Posting, Campaigns, Offers, Persona, Analytics, Playground | Sample data from `src/data.ts` |
-| Settings | Live OAuth status |
+| Settings | Live OAuth status, account name and the stored data file |
+| Overview, Posting, Campaigns, Offers, Persona, Analytics, Playground | Sample data from `src/data.ts`; the top bar says "Sample figures" |
 | Coverage | The v1 feature sheet |
+
+The rail and the top bar take the account name and handle from the Fanvue
+connection. No screen uses a sample account name.
 
 Sending is not wired on purpose. No click in this console can put words into a real
 creator's chats, change a price or publish a post.
@@ -51,6 +55,14 @@ creator's chats, change a price or publish a post.
 
 The session is saved to `.fanvue-session.json` (gitignored) and renewed in the
 background before the hour is up. A restart of the app keeps you connected.
+
+## Stored data
+
+Everything the app reads is written to `.backstage-data.json` (gitignored),
+under the name and handle of the connected account. **Settings → Stored data**
+shows the file, the account and the counts, and can clear it. Disconnect also
+clears it. A new install starts without this file, so a distributed copy has no
+account data until it connects once.
 
 ## Develop
 

@@ -13,6 +13,8 @@
      GET  /api/media            live vault media, with thumbnails
      GET  /api/vault/folders    vault folder names
      GET  /api/posts            posts, priced and free
+     GET  /api/store            what the app saved from this account
+     DELETE /api/store          drop the saved copy
 
    The data routes read only. Sending messages is not wired: a click in this
    console must not put words into a real creator's chats.
@@ -87,6 +89,106 @@ let lastError = null
 /* Where the session survives a restart. Outside the repo's tracked files,
    and removed on disconnect. */
 const SESSION_FILE = join(ROOT, '.fanvue-session.json')
+
+/* Everything the app reads from Fanvue is also written to this file, with the
+   name and handle of the account it came from. The file is gitignored and an
+   installer copy starts without it, so a fresh distribution has no data. */
+const DATA_FILE = join(ROOT, '.backstage-data.json')
+const DATA_NAME = '.backstage-data.json'
+let collected = loadCollected()
+
+function loadCollected() {
+  try {
+    const saved = JSON.parse(readFileSync(DATA_FILE, 'utf8'))
+    if (saved?.accounts && typeof saved.accounts === 'object') return saved
+  } catch {
+    /* no file yet: a fresh install starts empty */
+  }
+  return { accounts: {} }
+}
+
+function saveCollected() {
+  try {
+    writeFileSync(DATA_FILE, JSON.stringify(collected, null, 2), { mode: 0o600 })
+  } catch (error) {
+    console.log('Could not save collected data:', String(error?.message || error))
+  }
+}
+
+function clearCollected() {
+  collected = { accounts: {} }
+  try {
+    rmSync(DATA_FILE, { force: true })
+  } catch {
+    /* nothing saved, nothing to remove */
+  }
+}
+
+/* The account key is the handle Fanvue returned for this connection. Without
+   a handle there is no account to file the data under, so nothing is kept. */
+function accountKey() {
+  const handle = session?.profile?.handle
+  return handle ? handle.toLowerCase() : null
+}
+
+function collect(kind, payload, chatUuid) {
+  const key = accountKey()
+  if (!key) return
+  const entry = collected.accounts[key] ?? { messages: {} }
+  entry.account = {
+    name: session.profile?.name ?? null,
+    handle: session.profile?.handle ?? null,
+    uuid: session.profile?.uuid ?? null,
+  }
+  entry.updatedAt = new Date().toISOString()
+  if (chatUuid) {
+    entry.messages = entry.messages ?? {}
+    entry.messages[chatUuid] = { savedAt: entry.updatedAt, data: payload }
+  } else {
+    entry[kind] = payload
+  }
+  collected.accounts[key] = entry
+  saveCollected()
+}
+
+/* One rule for every read route: keep the answer under the account it came
+   from. Unknown routes are not stored. */
+function collectRead(path, body) {
+  const messages = path.match(/^\/v1\/chats\/([^/?]+)\/messages/)
+  if (messages) {
+    collect('messages', body, decodeURIComponent(messages[1]))
+    return
+  }
+  if (path.startsWith('/v1/chats')) return collect('chats', body)
+  if (path.startsWith('/v1/media')) return collect('media', body)
+  if (path.startsWith('/v1/vault/folders')) return collect('folders', body)
+  if (path.startsWith('/v1/posts')) return collect('posts', body)
+}
+
+function storeSummary() {
+  const counts = (entry) => ({
+    chats: entry.chats?.data?.length ?? 0,
+    messages: entry.messages ? Object.keys(entry.messages).length : 0,
+    media: entry.media?.data?.length ?? 0,
+    posts: entry.posts?.data?.length ?? 0,
+    folders: Array.isArray(entry.folders?.data) ? entry.folders.data.length : 0,
+  })
+  const accounts = Object.values(collected.accounts).map((entry) => ({
+    name: entry.account?.name ?? null,
+    handle: entry.account?.handle ?? null,
+    updatedAt: entry.updatedAt ?? null,
+    counts: counts(entry),
+  }))
+  const key = accountKey()
+  const current = key ? accounts.find((a) => a.handle?.toLowerCase() === key) ?? null : null
+  return {
+    file: DATA_NAME,
+    exists: existsSync(DATA_FILE),
+    connectedAccount: session?.profile ?? null,
+    current,
+    accounts,
+  }
+}
 
 const base64url = (buf) =>
   buf.toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')
@@ -366,6 +468,7 @@ async function sendRead(res, path, scope) {
     json(res, status, readableApiError(status, body, scope))
     return
   }
+  collectRead(path, body)
   json(res, 200, body)
 }
 
@@ -376,6 +479,7 @@ async function fetchProfile() {
     const data = body.data ?? body
     const user = data.user ?? data
     return {
+      uuid: user.uuid ?? user.id ?? null,
       name: user.displayName ?? user.name ?? user.username ?? null,
       handle: user.username ?? user.handle ?? null,
     }
@@ -537,6 +641,8 @@ const server = createServer(async (req, res) => {
       pending.clear()
       lastError = null
       clearSessionFile()
+      /* The saved copy belongs to the account that is now gone. */
+      clearCollected()
       res.writeHead(204, { 'cache-control': 'no-store' })
       res.end()
       return
@@ -548,6 +654,17 @@ const server = createServer(async (req, res) => {
         return
       }
       const { status, body } = await apiGet('/v1/users/me')
+      /* A profile saved before the ID was kept gets it now. */
+      if (status === 200 && body) {
+        const data = body.data ?? body
+        const user = data.user ?? data
+        session.profile = {
+          uuid: user.uuid ?? user.id ?? session.profile?.uuid ?? null,
+          name: user.displayName ?? user.name ?? user.username ?? session.profile?.name ?? null,
+          handle: user.username ?? user.handle ?? session.profile?.handle ?? null,
+        }
+        saveSession()
+      }
       json(res, status, body ?? { error: 'empty_response' })
       return
     }
@@ -594,6 +711,17 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    if (path === '/api/store' && req.method === 'GET') {
+      json(res, 200, storeSummary())
+      return
+    }
+
+    if (path === '/api/store' && req.method === 'DELETE') {
+      clearCollected()
+      json(res, 200, storeSummary())
+      return
+    }
+
     /* Everything that is not an API call is a file of the built app. */
     if (req.method === 'GET' && !path.startsWith('/api/')) {
       const wanted = resolve(DIST, `.${path === '/' ? '/index.html' : path}`)
@@ -635,6 +763,14 @@ server.listen(PORT, '127.0.0.1', () => {
     )
     keepAlive = setInterval(keepSessionAlive, KEEP_ALIVE_MS)
     void keepSessionAlive() /* renew at once if it is nearly out */
+    if (!session.profile?.uuid) {
+      void fetchProfile().then((profile) => {
+        if (profile && session) {
+          session.profile = profile
+          saveSession()
+        }
+      })
+    }
   }
   console.log(`Fanvue API server on http://127.0.0.1:${PORT}`)
   console.log(`Redirect URI: ${REDIRECT_URI}`)

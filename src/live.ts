@@ -141,6 +141,22 @@ export type ChatMessage = {
 
 export type MessageList = { data: ChatMessage[] }
 
+export type StoreCounts = {
+  chats: number
+  messages: number
+  media: number
+  posts: number
+  folders: number
+}
+
+export type StoreSummary = {
+  file: string
+  exists: boolean
+  connectedAccount: { uuid?: string | null; name: string | null; handle: string | null } | null
+  current: { name: string | null; handle: string | null; updatedAt: string | null; counts: StoreCounts } | null
+  accounts: { name: string | null; handle: string | null; updatedAt: string | null; counts: StoreCounts }[]
+}
+
 export type MediaItem = {
   uuid: string
   status: 'created' | 'processing' | 'ready' | 'error'

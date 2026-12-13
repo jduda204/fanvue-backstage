@@ -25,7 +25,8 @@ export type FanvueAuth = {
   requested: string[]
   scopes: string[]
   expiresInSeconds: number
-  profile: { name: string | null; handle: string | null } | null
+  profile: { uuid?: string | null; name: string | null; handle: string | null } | null
+  lastError?: string | null
 }
 
 export function useFanvueAuth() {

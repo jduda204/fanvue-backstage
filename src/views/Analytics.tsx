@@ -22,6 +22,7 @@ import {
   revenueLabels,
   topFans,
 } from '../data'
+import { useFanvueAuth } from '../auth'
 import { go } from '../nav'
 
 type RangeKey = '7' | '14' | '30'
@@ -86,7 +87,7 @@ const postedPosts = posts.filter((p) => p.state === 'posted')
 
 export default function Analytics() {
   const [range, setRange] = useState<RangeKey>('14')
-  const [account, setAccount] = useState('miravale')
+  const { state: fanvue } = useFanvueAuth()
 
   const r = RANGES[range]
   const fees = Math.round(r.gross * FEE_RATE)
@@ -111,16 +112,13 @@ export default function Analytics() {
                 { value: '30', label: '30d' },
               ]}
             />
-            <select
-              className="select select--sm"
-              style={{ width: 168 }}
-              value={account}
-              onChange={(e) => setAccount(e.target.value)}
-              aria-label="Account"
-            >
-              <option value="miravale">Mira Vale</option>
-              <option value="studionine">Studio Nine</option>
-            </select>
+            {fanvue?.connected ? (
+              <Badge tone="jade">
+                {fanvue.profile?.name ?? fanvue.profile?.handle ?? 'Connected account'}
+              </Badge>
+            ) : (
+              <Badge tone="quiet">No account connected</Badge>
+            )}
           </>
         }
       />

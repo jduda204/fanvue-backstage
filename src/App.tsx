@@ -24,7 +24,6 @@ import { Avatar, Badge, Switch } from './components/ui'
 import { useFanvueAuth } from './auth'
 import { useTheme } from './theme'
 import { clockTime, useLive, type ChatList, type PostList } from './live'
-import { creator, threads } from './data'
 import { useRoute, go, type RouteKey } from './nav'
 
 import Overview from './views/Overview'
@@ -48,7 +47,7 @@ const NAV: { group: string; items: Item[] }[] = [
     group: 'Live',
     items: [
       { key: 'overview', label: 'Overview', icon: LayoutDashboard },
-      { key: 'inbox', label: 'Inbox', icon: MessagesSquare, count: threads.length },
+      { key: 'inbox', label: 'Inbox', icon: MessagesSquare },
       { key: 'fans', label: 'Fans', icon: Users },
     ],
   },
@@ -99,6 +98,10 @@ const LABELS: Record<RouteKey, string> = Object.fromEntries(
   NAV.flatMap((g) => g.items.map((i) => [i.key, i.label])),
 ) as Record<RouteKey, string>
 
+/* Screens that read the connected Fanvue account. The other screens have no
+   Fanvue source yet, so they say their figures are samples. */
+const LIVE_ROUTES = new Set<RouteKey>(['inbox', 'fans', 'vault', 'storefront', 'settings'])
+
 export default function App() {
   const [route] = useRoute()
   const [autopilot, setAutopilot] = useState(true)
@@ -115,6 +118,11 @@ export default function App() {
   const nextPost = (posts.data?.data ?? [])
     .filter((p) => p.publishAt && new Date(p.publishAt).getTime() > Date.now())
     .sort((a, b) => new Date(a.publishAt as string).getTime() - new Date(b.publishAt as string).getTime())[0]
+
+  /* The name on the connection is the one the app shows, in the rail and in
+     the top bar. Nothing falls back to a sample creator. */
+  const accountName = fanvue?.profile?.name ?? fanvue?.profile?.handle ?? 'Not connected'
+  const accountHandle = fanvue?.profile?.handle ?? null
 
   /* The top bar button swaps the plain light and dark themes. The rest are in
      Settings → Appearance. */
@@ -148,7 +156,11 @@ export default function App() {
                   >
                     <Icon size={15} strokeWidth={1.9} />
                     {item.label}
-                    {item.count ? <span className="navlink__count">{item.count}</span> : null}
+                    {((item.key === 'inbox' ? chatCount : item.count) ?? 0) > 0 ? (
+                      <span className="navlink__count">
+                        {item.key === 'inbox' ? chatCount : item.count}
+                      </span>
+                    ) : null}
                   </button>
                 )
               })}
@@ -162,11 +174,15 @@ export default function App() {
             <Switch checked={autopilot} onChange={setAutopilot} />
           </div>
           <div className="rail__creator">
-            <Avatar name={creator.name} />
+            <Avatar name={accountName} />
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 500 }}>{creator.name}</div>
+              <div style={{ fontSize: 13, fontWeight: 500 }}>{accountName}</div>
               <div className="meta" style={{ fontSize: 11.5 }}>
-                @{creator.handle}
+                {accountHandle
+                  ? `@${accountHandle}`
+                  : fanvueError
+                    ? 'API server off'
+                    : 'Connect in Settings'}
               </div>
             </div>
           </div>
@@ -181,6 +197,11 @@ export default function App() {
             {LABELS[route]}
           </span>
           <div className="topbar__right">
+            {LIVE_ROUTES.has(route) ? (
+              <Badge tone="jade">Live from Fanvue</Badge>
+            ) : (
+              <Badge tone="gilt">Sample figures</Badge>
+            )}
             {autopilot ? (
               <Badge tone="live">Autopilot</Badge>
             ) : (
@@ -192,7 +213,7 @@ export default function App() {
             <button className="btn btn--ghost btn--icon" aria-label="Notifications" onClick={() => go('inbox')}>
               <Bell size={15} />
             </button>
-            <Avatar name={creator.name} size="sm" />
+            <Avatar name={accountName} size="sm" />
           </div>
         </header>
 
