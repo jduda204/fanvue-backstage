@@ -126,7 +126,13 @@ export default function Inbox() {
                         {chat.unreadMessagesCount > 0 ? <Badge tone="live">{chat.unreadMessagesCount} unread</Badge> : null}
                         {chat.isMuted ? <Badge tone="quiet">Muted</Badge> : null}
                         {chat.isCreator ? <Badge tone="quiet">Creator</Badge> : null}
-                        {chat.online ? <span className="dot dot--jade" title="Online now" /> : null}
+                        {chat.online ? (
+                          <Badge tone="jade">Online now</Badge>
+                        ) : (
+                          <span className="meta" style={{ fontSize: 11 }}>
+                            {chat.lastSeenAt ? `Seen ${timeAgo(chat.lastSeenAt)}` : 'Offline'}
+                          </span>
+                        )}
                         <span className="meta" style={{ fontSize: 11 }}>
                           @{chat.user.handle}
                         </span>
@@ -156,7 +162,13 @@ export default function Inbox() {
                 <div style={{ minWidth: 0 }}>
                   <div className="row" style={{ gap: 6 }}>
                     <span style={{ fontSize: 13.5, fontWeight: 600 }}>{nameOf(selected)}</span>
-                    <Badge tone={selected.online ? 'jade' : 'quiet'}>{selected.online ? 'online' : 'offline'}</Badge>
+                    <Badge tone={selected.online ? 'jade' : 'quiet'}>
+                      {selected.online
+                        ? 'Online now'
+                        : selected.lastSeenAt
+                          ? `Seen ${timeAgo(selected.lastSeenAt)}`
+                          : 'Offline'}
+                    </Badge>
                   </div>
                   <div className="meta" style={{ fontSize: 11.5 }}>
                     @{selected.user.handle} · {selected.unreadMessagesCount} unread
@@ -244,7 +256,7 @@ export default function Inbox() {
                   </div>
                 </div>
                 <div style={{ marginTop: 10 }}>
-                  <KV k="Online" v={selected.online ? 'online now' : 'no'} />
+                  <KV k="Online" v={selected.online ? 'yes, online now' : 'no'} />
                   <KV k="Last seen" v={selected.lastSeenAt ? timeAgo(selected.lastSeenAt) : dash} />
                   <KV k="Unread" v={String(selected.unreadMessagesCount)} />
                   <KV k="Fan since" v={dayLabel(selected.createdAt) || dash} />

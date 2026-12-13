@@ -252,8 +252,17 @@ export default function Fans() {
                 <td>
                   <span className="table__sub">
                     <span className="row" style={{ gap: 6 }}>
-                      {f.online ? <i className="dot dot--live" /> : <i className="dot" />}
-                      {f.lastSeen}
+                      {f.online ? (
+                        <>
+                          <i className="dot dot--live" />
+                          <span style={{ color: 'var(--jade)' }}>Online now</span>
+                        </>
+                      ) : (
+                        <>
+                          <i className="dot" />
+                          <span>Seen {f.lastSeen}</span>
+                        </>
+                      )}
                     </span>
                   </span>
                 </td>
@@ -374,10 +383,10 @@ export default function Fans() {
                 <div className="row" style={{ gap: 7 }}>
                   <span className="section-title">@{selected.handle}</span>
                   <Badge tone={statusTone(selected.status)}>{selected.status}</Badge>
-                  {selected.online && <Badge tone="live">Online</Badge>}
+                  {selected.online ? <Badge tone="live">Online now</Badge> : <Badge tone="quiet">Offline</Badge>}
                 </div>
                 <div className="meta">
-                  {selected.stage} · seen {selected.lastSeen}
+                  {selected.stage} · {selected.online ? 'talking now' : `seen ${selected.lastSeen}`}
                 </div>
               </div>
             </div>
