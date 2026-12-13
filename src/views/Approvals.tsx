@@ -1,9 +1,8 @@
-/* Approvals: where a draft waits before it goes to a fan.
-   Sending is not wired to Fanvue yet, so no draft can arrive. The page says
-   that in plain words instead of showing a fake queue. */
+/* Approvals: where a draft waits for the creator. Approving copies it; the
+   app never sends a message to a fan. */
 
 import { useState } from 'react'
-import { Clock, Info, Plus, ShieldCheck, Trash2 } from 'lucide-react'
+import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
 import {
   Badge,
   Btn,
@@ -13,22 +12,23 @@ import {
   NumberInput,
   PageHead,
   Panel,
-  Pills,
   Switch,
   Tabs,
 } from '../components/ui'
 import { inQuietHours, useAiSettings } from '../autopilot'
-import { go } from '../nav'
+import { useFanvueAuth } from '../auth'
+import { useDrafts } from '../drafts'
+import { DraftCard } from '../components/DraftCard'
 
 type TabKey = 'waiting' | 'rules' | 'settings'
 
 const REASONS = [
-  'The master auto-reply switch is off. Drafting stops for every chat.',
-  'The approval mode holds the draft, or it holds drafts for top fans only.',
-  'The chat is paused by a flag on the media, an age concern, or a block on Fanvue.',
-  'The day and night cycle is in its quiet hours. Held replies go out after the window.',
-  'There are no credits left to draft. Top up before the next reply.',
-  'Fanvue is disconnected. Reconnect in Settings, and held replies go out after the sync.',
+  'The fan may be under 18.',
+  'The fan asks whether a person or an AI is writing.',
+  'The fan mentions self-harm, suicide or danger.',
+  'The fan asks to meet, call, or move off Fanvue.',
+  'The chat turns to violence or an act without consent.',
+  'The fan asks you to stop writing, or disputes a charge.',
 ]
 
 export default function Approvals() {
@@ -37,6 +37,8 @@ export default function Approvals() {
   const [when, setWhen] = useState('')
   const [then, setThen] = useState('')
   const quiet = inQuietHours(settings)
+  const { state: fanvue } = useFanvueAuth()
+  const drafts = useDrafts(fanvue?.profile?.handle)
 
   const addRule = () => {
     const cleanWhen = when.trim()
@@ -57,8 +59,8 @@ export default function Approvals() {
     <div className="page">
       <PageHead
         title="Approvals"
-        lede="A draft waits here before a fan sees it. The queue is empty, because sending is not wired to Fanvue yet."
-        actions={<Badge tone="quiet">0 waiting</Badge>}
+        lede="Every AI draft waits here for you. Nothing is sent from this app."
+        actions={<Badge tone="quiet">{drafts.length} waiting</Badge>}
       />
 
       <div className="stack stack--lg">
@@ -77,50 +79,25 @@ export default function Approvals() {
             <div className="stack stack--lg">
               <Panel
                 title="Waiting for you"
-                hint="Every draft the AI writes shows here first, with the chat it belongs to."
-                actions={<Badge tone="quiet">0</Badge>}
+                hint="Drafts you asked for in the Inbox, kept in this browser."
+                actions={<Badge tone="quiet">{drafts.length}</Badge>}
               >
-                <Empty
-                  title="No drafts wait for you"
-                  body="Drafting and sending are not switched on for this build. No draft can arrive, and nothing is held back from a fan. When sending is wired, each draft shows here with the chat, the text, and three choices: send, edit, or skip."
-                />
+                {drafts.length ? (
+                  drafts.map((draft) => <DraftCard key={draft.id} draft={draft} showFan />)
+                ) : (
+                  <Empty
+                    title="No drafts wait for you"
+                    body="Open a chat in the Inbox and press AI draft. The draft waits here until you approve or skip it."
+                  />
+                )}
                 <p className="hint" style={{ marginTop: 12 }}>
-                  Nothing here is a sample. The number is zero because this console does not write to a
-                  real chat.
-                </p>
-              </Panel>
-
-              <Panel title="Approval mode" hint="Who waits for a person before a reply">
-                <Pills
-                  value={settings.approval}
-                  onChange={(value) =>
-                    update(
-                      { approval: value },
-                      value === 'off'
-                        ? 'Approval: off'
-                        : value === 'vip'
-                          ? 'Approval: top fans only'
-                          : 'Approval: every reply',
-                    )
-                  }
-                  options={[
-                    { value: 'off', label: 'No review' },
-                    { value: 'vip', label: 'Top fans only' },
-                    { value: 'all', label: 'Every reply' },
-                  ]}
-                />
-                <p className="hint" style={{ marginTop: 10 }}>
-                  {settings.approval === 'off'
-                    ? 'Replies go out at once. This is the fastest mode, and the easiest way to send a price you did not want.'
-                    : settings.approval === 'vip'
-                      ? 'Replies to top fans wait here. Replies to the rest go out at once.'
-                      : 'Every reply waits here. Use it for a new persona, or for a week when the account must stay tight.'}
+                  Approving copies the text. You paste and send it on Fanvue.
                 </p>
               </Panel>
             </div>
 
             <div className="stack stack--lg">
-              <Panel title="Why a reply waits" hint="Checked in this order">
+              <Panel title="When a chat is held" hint="The model is told to write no draft, and to leave these to you">
                 <div className="stack stack--sm">
                   {REASONS.map((reason, index) => (
                     <div key={reason} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
@@ -138,7 +115,7 @@ export default function Approvals() {
 
               <Panel
                 title="Quiet hours"
-                hint="Replies wait during these hours and go out after"
+                hint="Kept for when replies are sent on their own, which this app does not do"
                 actions={<Badge tone={quiet ? 'gilt' : 'jade'}>{quiet ? 'In quiet hours' : 'Awake'}</Badge>}
               >
                 <div className="row" style={{ gap: 10 }}>
@@ -162,7 +139,7 @@ export default function Approvals() {
                   />
                 </div>
                 <p className="hint" style={{ marginTop: 10 }}>
-                  The clock follows this computer. Nothing reaches a fan during quiet hours.
+                  The clock follows this computer. You can ask for a draft at any time.
                 </p>
               </Panel>
             </div>
@@ -322,44 +299,14 @@ export default function Approvals() {
             <div className="stack stack--lg">
               <Panel title="Where these settings live" hint="Local to this console">
                 <KV k="Saved in" v="This browser" />
-                <KV k="Approval" v={settings.approval === 'off' ? 'No review' : settings.approval === 'vip' ? 'Top fans only' : 'Every reply'} />
                 <KV k="Lowest price" v={`$${settings.ppvFloor}`} />
                 <KV k="Fan budget" v={`${settings.fanDailyBudget} credits`} />
                 <KV k="Quiet hours" v={`${settings.sleepFrom} to ${settings.sleepTo}`} />
                 <p className="hint" style={{ marginTop: 10 }}>
-                  No Fanvue account changes. The switches show what the AI would do when sending is wired.
+                  No Fanvue account changes. The lowest price and the rules are given to the model with each draft.
                 </p>
               </Panel>
 
-              <Panel title="Next step" hint="Watch the drafts before you trust the AI">
-                <div className="row" style={{ gap: 8 }}>
-                  <Info size={14} style={{ color: 'var(--text-faint)' }} />
-                  <span style={{ fontSize: 13 }}>
-                    Set the mode to every reply, then read each draft in this page.
-                  </span>
-                </div>
-                <div className="row" style={{ marginTop: 12 }}>
-                  <Btn
-                    variant="primary"
-                    size="sm"
-                    onClick={() => update({ approval: 'all' }, 'Approval: every reply')}
-                    disabled={settings.approval === 'all'}
-                  >
-                    {settings.approval === 'all' ? 'Every reply already waits' : 'Hold every reply'}
-                  </Btn>
-                </div>
-                <div className="row" style={{ marginTop: 12, gap: 8 }}>
-                  <Btn size="sm" variant="line" onClick={() => go('yourai')}>
-                    Ask Your AI
-                  </Btn>
-                  <Btn size="sm" variant="line" onClick={() => go('inbox')}>
-                    Open Inbox
-                  </Btn>
-                  <Btn size="sm" variant="line" onClick={() => go('coverage')}>
-                    <Clock size={12} /> Coverage
-                  </Btn>
-                </div>
-              </Panel>
             </div>
           </div>
         ) : null}

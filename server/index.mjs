@@ -25,11 +25,17 @@
      POST /api/links            save the page name, bio and address
      POST /api/links/items      save the list of links
      GET  /api/tracking-links   Fanvue tracking links, read only
+     GET  /api/ai/config        the AI address and model; never the key
+     POST /api/ai/config        save the AI address, model and key
+     GET  /api/ai/models        the models that address offers
+     POST /api/ai/test          one short call, to check the connection
+     POST /api/ai/draft         write a draft reply for one chat
      GET  /l/:slug              the public link page
      GET  /l/:slug/:id          count a click, then send the fan on
 
    The data routes read only. Sending messages is not wired: a click in this
-   console must not put words into a real creator's chats.
+   console must not put words into a real creator's chats. A draft is text for
+   the creator to copy, edit and send on Fanvue.
 
    The session (tokens, scope, name) is written to .fanvue-session.json in the
    project root, readable by this user only, and gitignored. A restart of this
@@ -41,6 +47,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { AiError, buildPrompt, complete, listModels, nextConfig, publicConfig, readDraft } from './ai.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(ROOT, 'dist')
@@ -120,6 +127,24 @@ let lastError = null
 /* Where the session survives a restart. Outside the repo's tracked files,
    and removed on disconnect. */
 const SESSION_FILE = join(ROOT, '.fanvue-session.json')
+
+/* The AI address, model and key. Its own file, so the key sits apart from the
+   settings, readable by this user only, gitignored and never sent out. */
+const AI_FILE = join(ROOT, '.backstage-ai.json')
+
+function loadAi() {
+  try {
+    const saved = JSON.parse(readFileSync(AI_FILE, 'utf8'))
+    return {
+      baseUrl: typeof saved?.baseUrl === 'string' ? saved.baseUrl : '',
+      model: typeof saved?.model === 'string' ? saved.model : '',
+      apiKey: typeof saved?.apiKey === 'string' ? saved.apiKey : '',
+    }
+  } catch {
+    setAside(AI_FILE)
+    return { baseUrl: '', model: '', apiKey: '' }
+  }
+}
 
 /* The app's own settings: the data folder picked in Settings, and the sync
    timer. Gitignored, and not copied by the installer. */
@@ -1040,6 +1065,59 @@ async function sendRead(res, path, scope) {
   json(res, 200, body)
 }
 
+/* The words of one chat go to the AI address set in Settings, and a draft
+   comes back. The chat is read here, unread marks untouched. */
+async function sendDraft(res, input) {
+  const seat = session
+  if (!seat) {
+    json(res, 401, { error: 'not_connected', message: 'Connect Fanvue in Settings first.' })
+    return
+  }
+  const chatUuid = typeof input?.chatUuid === 'string' ? input.chatUuid : ''
+  if (!chatUuid) {
+    json(res, 400, { error: 'bad_request', message: 'Pick a chat first.' })
+    return
+  }
+  const age = Number(input?.style?.persona?.age)
+  if (input?.style?.persona?.age && !(age >= 18)) {
+    json(res, 400, { error: 'bad_persona', message: 'The persona age must be 18 or over.' })
+    return
+  }
+  const config = loadAi()
+  if (!config.baseUrl || !config.model) {
+    json(res, 400, { error: 'ai_not_set', message: 'Set the AI address and model in Settings, on the AI tab.' })
+    return
+  }
+
+  const path = `/v1/chats/${encodeURIComponent(chatUuid)}/messages?limit=30&markAsRead=false`
+  const { status, body } = await apiGet(path, seat)
+  if (status !== 200) {
+    json(res, status, readableApiError(status, body, 'read:chat'))
+    return
+  }
+  const messages = Array.isArray(body?.data) ? body.data : []
+  if (!messages.length) {
+    json(res, 400, { error: 'empty_chat', message: 'This chat has no messages to answer.' })
+    return
+  }
+
+  const prompt = buildPrompt({
+    creator: seat.profile?.name,
+    style: input.style,
+    fan: input.fan,
+    messages,
+    fanUuid: chatUuid,
+  })
+  const reply = await complete(config, prompt, Number(input?.style?.temperature ?? NaN))
+  const last = messages[0]
+  json(res, 200, {
+    ...readDraft(reply),
+    account: accountKeyOf(seat),
+    model: config.model,
+    replyingTo: last?.sender?.uuid === chatUuid ? last.text ?? '' : null,
+  })
+}
+
 /* The name on a new sign-in, read before the seat is filed. */
 async function fetchProfile(seat) {
   try {
@@ -1483,6 +1561,49 @@ const server = createServer(async (req, res) => {
     if (path === '/api/tracking-links' && req.method === 'GET') {
       await sendRead(res, '/v1/tracking-links?limit=50', 'read:tracking_links')
       return
+    }
+
+    /* ------------------------------ AI -------------------------------- */
+
+    if (path === '/api/ai/config' && req.method === 'GET') {
+      json(res, 200, publicConfig(loadAi()))
+      return
+    }
+
+    if (path === '/api/ai/config' && req.method === 'POST') {
+      const saved = nextConfig(loadAi(), await readBody(req))
+      if (saved.error) {
+        json(res, 400, { error: 'bad_address', message: saved.error })
+        return
+      }
+      writeJson(AI_FILE, saved.config)
+      json(res, 200, publicConfig(saved.config))
+      return
+    }
+
+    if (path.startsWith('/api/ai/')) {
+      try {
+        if (path === '/api/ai/models' && req.method === 'GET') {
+          const config = loadAi()
+          if (!config.baseUrl) throw new AiError('Save the AI address first.')
+          json(res, 200, { models: await listModels(config) })
+          return
+        }
+        if (path === '/api/ai/test' && req.method === 'POST') {
+          const config = loadAi()
+          const reply = await complete(config, [{ role: 'user', content: 'Answer with the single word: ready' }])
+          json(res, 200, { ok: true, reply: reply.slice(0, 80) })
+          return
+        }
+        if (path === '/api/ai/draft' && req.method === 'POST') {
+          await sendDraft(res, await readBody(req))
+          return
+        }
+      } catch (error) {
+        if (!(error instanceof AiError)) throw error
+        json(res, 502, { error: 'ai_failed', message: error.message })
+        return
+      }
     }
 
     /* The public page and its click counter. A fan opens /l/<slug>, then taps

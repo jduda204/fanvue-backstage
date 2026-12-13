@@ -71,6 +71,23 @@ The server answers data requests only when they are addressed to `127.0.0.1` or
 (`/l/...`) and nothing else. A tunnel set to rewrite the host name to `localhost`
 removes that guard, so leave host rewriting off. There is no password on this app.
 
+## AI drafts
+
+Settings, on the AI tab, takes one OpenAI-compatible address, a model name and a key.
+It works with OpenAI, Anthropic, Google, xAI, DeepSeek and OpenRouter addresses, and with a
+local model through Ollama or LM Studio. In the Inbox, **AI draft** writes a reply for the
+open chat. Edit it, then **Approve and copy**, and send it yourself on Fanvue. The app has
+no way to send a message.
+
+- A draft sends the last 30 messages of that chat, your persona and your rules to the address
+  you set. With a local model they stay on your computer. Check the provider's terms first.
+- The key is kept in `.backstage-ai.json` next to the server, in plain text, readable by your
+  Windows user. It is gitignored and never sent back to the browser.
+- The model is told to hold some chats for you instead of drafting (a possible minor, "are you
+  a bot?", self-harm, meeting up, moving off Fanvue). This is an instruction to a model, not a
+  guarantee: read every draft.
+- Waiting drafts are kept in the browser.
+
 ## Keep the connection
 
 The session is saved to `.fanvue-session.json` (gitignored) and renewed in the

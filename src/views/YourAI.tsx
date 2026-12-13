@@ -9,7 +9,6 @@ import {
   Btn,
   CheckRow,
   Empty,
-  Field,
   KV,
   Modal,
   PageHead,
@@ -451,23 +450,15 @@ export default function YourAI() {
             </div>
           </Panel>
 
-          <Panel title="Key" hint="Bring your own model key">
-            <Field
-              label="Provider"
-              hint="Model providers are not connected yet, so no key is stored or sent."
-            >
-              <div className="row">
-                <input
-                  className="input"
-                  placeholder="No key saved in this page"
-                  readOnly
-                  aria-label="Provider"
-                />
-                <Btn size="sm" variant="line" onClick={() => go('settings')}>
-                  Settings
-                </Btn>
-              </div>
-            </Field>
+          <Panel title="Model" hint="Bring your own provider or local model">
+            <p className="hint">
+              The address, model and key for drafting are set in Settings, on the AI tab. This page takes no key.
+            </p>
+            <div className="row" style={{ marginTop: 10 }}>
+              <Btn size="sm" variant="line" onClick={() => go('settings')}>
+                Settings
+              </Btn>
+            </div>
           </Panel>
         </div>
       </div>

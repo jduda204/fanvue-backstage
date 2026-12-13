@@ -34,6 +34,8 @@ import { THEMES, useTheme } from '../theme'
 import { checkStoreUrl, saveStoreUrl, useStoreUrl } from '../prefs'
 import { inQuietHours, useAiSettings, type AiSettings } from '../autopilot'
 import { useStoredState } from '../stored'
+import { AiConnection } from '../components/AiConnection'
+import { clearDrafts, removeAccountDrafts } from '../drafts'
 import { go } from '../nav'
 
 type TabKey = 'accounts' | 'ai' | 'alerts' | 'safety' | 'brand'
@@ -41,14 +43,6 @@ type Approval = 'auto' | 'threshold' | 'all'
 type Disclosure = 'handoff' | 'person' | 'custom'
 
 const dash = '—'
-
-const providers = [
-  { id: 'openai', name: 'OpenAI', model: 'gpt-4.1', note: 'Vision on. Reads fan photos and videos.' },
-  { id: 'anthropic', name: 'Anthropic', model: 'claude-sonnet', note: 'Long context. Good for rule-heavy chats.' },
-  { id: 'google', name: 'Google', model: 'gemini-pro', note: 'Vision on. Cheap for short replies.' },
-  { id: 'xai', name: 'xAI', model: 'grok', note: 'Fast. Filters less than the others.' },
-  { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-chat', note: 'Cheapest. No vision.' },
-]
 
 const events = [
   'Approval needed',
@@ -118,8 +112,6 @@ export default function Settings() {
     'backstage.settings.unlockMessage',
     'I set {{item}} aside for you. Code {{code}} holds it for 24 hours, {{price}}. Do not make me wait.',
   )
-  const [baseUrl, setBaseUrl] = useStoredState('backstage.settings.baseUrl', '')
-  const [model, setModel] = useStoredState('backstage.settings.model', 'gpt-4.1')
   const [temp, setTemp] = useStoredState('backstage.settings.temp', '0.7')
   const [replyLength, setReplyLength] = useStoredState('backstage.settings.replyLength', 'Short (1 to 2 lines)')
   const [approval, setApproval] = useStoredState<Approval>('backstage.settings.approval', 'threshold')
@@ -199,6 +191,7 @@ export default function Settings() {
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       setDataFile((await res.json()) as StoreSummary)
       setDataFileError(null)
+      clearDrafts()
     } catch {
       setDataFileError('The API server did not answer. Nothing was removed.')
     } finally {
@@ -254,6 +247,7 @@ export default function Settings() {
     setAccountsError(null)
     try {
       setAccounts(await apiPost<AccountsBody>('/api/accounts/remove', { key }))
+      removeAccountDrafts(key)
       announceAccountChange()
       await reloadFanvue()
       await loadStore()
@@ -853,50 +847,7 @@ export default function Settings() {
         {tab === 'ai' ? (
           <div className="split">
             <div className="stack stack--lg">
-              <Panel
-                title="Providers"
-                hint="Not connected yet. This console calls no model, so it takes no key."
-                actions={<Badge tone="quiet">Planned</Badge>}
-              >
-                <div className="stack">
-                  {providers.map((p) => (
-                    <div key={p.id} style={{ paddingBottom: 12, borderBottom: '1px solid var(--line-soft)' }}>
-                      <div className="row row--between">
-                        <div className="row">
-                          <span className="section-title" style={{ fontSize: 13 }}>
-                            {p.name}
-                          </span>
-                          <span className="meta">{p.model}</span>
-                          <Badge tone="quiet">Not connected</Badge>
-                        </div>
-                      </div>
-                      <p className="hint">{p.note}</p>
-                    </div>
-                  ))}
-                </div>
-              </Panel>
-
-              <Panel
-                title="OpenAI-compatible endpoint"
-                hint="For a local model through Ollama, or a router in front of several providers."
-              >
-                <Field
-                  label="Base address"
-                  hint="Leave empty to use the provider above. A local model must accept the OpenAI chat format."
-                >
-                  <input
-                    className="input"
-                    placeholder="http://127.0.0.1:11434/v1"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    spellCheck={false}
-                  />
-                </Field>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <Badge tone="quiet">No key sent to a local address</Badge>
-                  <Badge tone="quiet">Vision only if the model has it</Badge>
-                </div>
-              </Panel>
+              <AiConnection />
 
               <Panel title="Audiences" hint="Followers, trial fans and subscribers get their own answers">
                 <div className="stack">
@@ -945,18 +896,8 @@ export default function Settings() {
                 </p>
               </Panel>
 
-              <Panel title="Reply model" hint="Used by chat, captions and offer copy">
+              <Panel title="Reply style" hint="Used when a draft is written">
                 <div className="grid grid--2">
-                  <Field label="Default model">
-                    <select className="select" value={model} onChange={(e) => setModel(e.target.value)}>
-                      <option value="gpt-4.1">OpenAI · gpt-4.1</option>
-                      <option value="claude-sonnet">Anthropic · Claude Sonnet</option>
-                      <option value="gemini-pro">Google · Gemini Pro</option>
-                      <option value="grok">xAI · Grok</option>
-                      <option value="deepseek-chat">DeepSeek</option>
-                      <option value="local">Local model</option>
-                    </select>
-                  </Field>
                   <Field label="Reply length">
                     <select
                       className="select"
@@ -978,12 +919,6 @@ export default function Settings() {
                       value={temp}
                       onChange={(e) => setTemp(e.target.value)}
                     />
-                  </Field>
-                  <Field label="Vision" hint="Lets the AI read fan photos and videos.">
-                    <select className="select" defaultValue="on">
-                      <option value="on">On for vision models</option>
-                      <option value="off">Off</option>
-                    </select>
                   </Field>
                 </div>
               </Panel>
@@ -1506,7 +1441,7 @@ export default function Settings() {
                   </div>
                 ) : null}
                 <p className="hint" style={{ marginTop: 10 }}>
-                  This takes effect when sending is wired. Nothing is sent to fans today.
+                  A draft never answers this question. The chat is held so you can answer it yourself.
                 </p>
               </Panel>
 
@@ -1811,6 +1746,7 @@ export default function Settings() {
               onClick={() => {
                 setDisconnectOpen(false)
                 setTest('idle')
+                if (fanvue?.profile?.handle) removeAccountDrafts(fanvue.profile.handle)
                 void fetch('/api/auth/disconnect', { method: 'POST' }).finally(() => {
                   announceAccountChange()
                   void reloadFanvue()

@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { request } from 'node:http'
+import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -18,7 +18,7 @@ let nextPort = 5600
 async function start({ seats = ['alice', 'bob'], expired = false, files = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'backstage-'))
   mkdirSync(join(dir, 'server'))
-  copyFileSync(join(HERE, '..', 'server', 'index.mjs'), join(dir, 'server', 'index.mjs'))
+  for (const file of ['index.mjs', 'ai.mjs']) copyFileSync(join(HERE, '..', 'server', file), join(dir, 'server', file))
   const accounts = Object.fromEntries(
     seats.map((name, i) => [
       name,
@@ -249,6 +249,137 @@ test('an unreadable data file is kept, not written over', async () => {
     const kept = readdirSync(app.dir).find((name) => name.startsWith('.backstage-data.json.unreadable-'))
     assert.ok(kept, 'the damaged file was not set aside')
     assert.equal(readFileSync(join(app.dir, kept), 'utf8'), '{"accounts": {"alice"')
+  } finally {
+    await app.stop()
+  }
+})
+
+/* A stand-in for an OpenAI-compatible provider on this machine. */
+async function model(answer = 'hey you') {
+  const seen = []
+  const server = createServer((req, res) => {
+    let text = ''
+    req.on('data', (chunk) => (text += chunk))
+    req.on('end', () => {
+      const body = text ? JSON.parse(text) : null
+      seen.push({ url: req.url, auth: req.headers.authorization ?? null, body })
+      const [status, payload] =
+        typeof answer === 'function'
+          ? answer(body, req)
+          : [200, { choices: [{ message: { content: answer } }] }]
+      res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(payload))
+    })
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+  return { baseUrl, seen, stop: () => new Promise((done) => server.close(done)) }
+}
+
+const save = (app, body) => app.call('/api/ai/config', { method: 'POST', body })
+const draft = (app, extra = {}) =>
+  app.call('/api/ai/draft', { method: 'POST', body: { chatUuid: 'fan-1', ...extra } })
+
+test('the AI key is stored on the server and never given back', async () => {
+  const app = await start()
+  const ai = await model()
+  try {
+    const saved = await save(app, { baseUrl: `${ai.baseUrl}/`, model: 'm1', apiKey: 'sk-secret' })
+    assert.deepEqual(saved.body, { baseUrl: ai.baseUrl, model: 'm1', hasKey: true })
+    assert.ok(!(await app.call('/api/ai/config')).text.includes('sk-secret'))
+    /* a save with an empty box keeps the key */
+    assert.equal((await save(app, { baseUrl: ai.baseUrl, model: 'm2' })).body.hasKey, true)
+    /* another server never receives it */
+    const moved = await save(app, { baseUrl: 'https://example.com/v1', model: 'm2' })
+    assert.equal(moved.body.hasKey, false)
+    assert.equal(app.read('.backstage-ai.json').apiKey, '')
+    assert.equal((await save(app, { baseUrl: 'http://example.com/v1', model: 'm' })).status, 400)
+    assert.equal((await save(app, { baseUrl: 'file:///etc', model: 'm' })).status, 400)
+  } finally {
+    await app.stop()
+    await ai.stop()
+  }
+})
+
+test('a draft reads the chat without marking it read and sends nothing', async () => {
+  const app = await start()
+  const ai = await model('"Missed you too."')
+  try {
+    await save(app, { baseUrl: ai.baseUrl, model: 'm1', apiKey: 'sk-secret' })
+    const res = await draft(app, { fan: { level: 'No plan', steer: 'keep it short' }, style: { ppvFloor: 12 } })
+    assert.equal(res.status, 200)
+    assert.equal(res.body.draft, 'Missed you too.')
+    assert.equal(res.body.hold, null)
+    assert.equal(res.body.account, 'alice')
+    const sent = ai.seen[0]
+    assert.equal(sent.url, '/v1/chat/completions')
+    assert.equal(sent.auth, 'Bearer sk-secret')
+    assert.match(sent.body.messages[0].content, /never name a price/)
+    assert.doesNotMatch(sent.body.messages[0].content, /below \$12/)
+    assert.match(sent.body.messages[0].content, /keep it short/)
+    const calls = app.calls()
+    assert.match(calls, /\/v1\/chats\/fan-1\/messages\?limit=30&markAsRead=false/)
+    assert.doesNotMatch(calls, /post |send/)
+  } finally {
+    await app.stop()
+    await ai.stop()
+  }
+})
+
+test('a held chat comes back as a reason, not as a draft', async () => {
+  const app = await start()
+  const ai = await model('<think>hmm</think>HOLD: the fan asks to meet')
+  try {
+    await save(app, { baseUrl: ai.baseUrl, model: 'm1' })
+    const res = await draft(app)
+    assert.equal(res.body.draft, null)
+    assert.equal(res.body.hold, 'the fan asks to meet')
+    assert.equal(ai.seen[0].auth, null)
+  } finally {
+    await app.stop()
+    await ai.stop()
+  }
+})
+
+test('a provider refusal is explained without showing the key', async () => {
+  const app = await start()
+  const ai = await model(() => [401, { error: { message: 'bad key sk-secret' } }])
+  try {
+    await save(app, { baseUrl: ai.baseUrl, model: 'm1', apiKey: 'sk-secret' })
+    const res = await draft(app)
+    assert.equal(res.status, 502)
+    assert.match(res.body.message, /refused the key/)
+    assert.ok(!res.text.includes('sk-secret'))
+  } finally {
+    await app.stop()
+    await ai.stop()
+  }
+})
+
+test('a model that takes no temperature is asked again without it', async () => {
+  const app = await start()
+  const ai = await model((body) =>
+    'temperature' in body
+      ? [400, { error: { message: 'temperature is not supported' } }]
+      : [200, { choices: [{ message: { content: 'ok' } }] }],
+  )
+  try {
+    await save(app, { baseUrl: ai.baseUrl, model: 'm1' })
+    assert.equal((await draft(app, { style: { temperature: 0.7 } })).body.draft, 'ok')
+    assert.equal(ai.seen.length, 2)
+  } finally {
+    await app.stop()
+    await ai.stop()
+  }
+})
+
+test('drafting needs a connection, a chat and an adult persona', async () => {
+  const app = await start()
+  try {
+    assert.equal((await draft(app)).body.error, 'ai_not_set')
+    assert.equal((await draft(app, { style: { persona: { age: '17' } } })).body.error, 'bad_persona')
+    const foreign = { origin: 'http://127.0.0.1:3000' }
+    assert.equal((await app.call('/api/ai/config', { method: 'POST', headers: foreign, body: {} })).status, 403)
   } finally {
     await app.stop()
   }

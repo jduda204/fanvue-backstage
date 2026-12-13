@@ -19,3 +19,5 @@ shots/
 
 # Local backup archives
 *.tar.gz
+.backstage-ai.json
+.backstage-ai.json.*

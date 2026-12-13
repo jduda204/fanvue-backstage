@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Search, Send, Sparkles, Wand2 } from 'lucide-react'
+import { RefreshCw, Search, Sparkles, Wand2 } from 'lucide-react'
 import { Avatar, Badge, Btn, Empty, KV, PageHead, Panel, Switch } from '../components/ui'
 import { ApiNotice } from '../components/ApiNotice'
-import { inQuietHours, needsApproval, useAiSettings, type ChatAi } from '../autopilot'
+import { needsApproval, useAiSettings, type ChatAi } from '../autopilot'
 import { membershipOf, useMemberships } from '../membership'
 import { clockTime, dayLabel, timeAgo, useLive, type ChatList, type ChatMessage, type ChatSummary, type MessageList } from '../live'
 import { go } from '../nav'
+import { useFanvueAuth } from '../auth'
+import { requestDraft, useDrafts } from '../drafts'
+import { DraftCard } from '../components/DraftCard'
 
 const nameOf = (chat: ChatSummary) => chat.user.displayName || chat.user.nickname || chat.user.handle
 const dash = '—'
@@ -38,6 +41,11 @@ export default function Inbox() {
   const [steer, setSteer] = useState('')
   const [personas, setPersonas] = useState<Record<string, string>>(readPersonas)
   const { settings: ai, setChat, chat: chatAi } = useAiSettings()
+  const { state: fanvue } = useFanvueAuth()
+  const drafts = useDrafts(fanvue?.profile?.handle)
+  /* the chat a draft is being written for, and the last failure by chat */
+  const [drafting, setDrafting] = useState<string | null>(null)
+  const [failed, setFailed] = useState<{ chatUuid: string; message: string } | null>(null)
 
   const chats = useLive<ChatList>('/api/chats?size=50')
   const list = useMemo(() => chats.data?.data ?? [], [chats.data])
@@ -79,6 +87,30 @@ export default function Inbox() {
 
   const approvalOn = selected ? needsApproval(ai, aiForChat, selected.user.isTopSpender) : false
 
+  const draft = selected ? drafts.find((d) => d.chatUuid === selected.user.uuid) : undefined
+
+  const writeDraft = async () => {
+    if (!selected) return
+    const chatUuid = selected.user.uuid
+    setDrafting(chatUuid)
+    setFailed(null)
+    try {
+      await requestDraft({
+        chatUuid,
+        fanName: nameOf(selected),
+        fanHandle: selected.user.handle,
+        topSpender: selected.user.isTopSpender,
+        plan,
+        chat: aiForChat,
+        ai,
+      })
+    } catch (error) {
+      setFailed({ chatUuid, message: error instanceof Error ? error.message : String(error) })
+    } finally {
+      setDrafting(null)
+    }
+  }
+
   /* One reason at a time: the first one that stops a draft. */
   const pauseReason = !selected
     ? null
@@ -88,11 +120,7 @@ export default function Inbox() {
         ? 'Auto reply is off. No chat gets a draft until you switch it on.'
         : aiForChat.auto === false
           ? 'Auto reply is off for this fan alone.'
-          : inQuietHours(ai)
-            ? `Quiet hours. Drafts wait until ${ai.sleepTo}.`
-            : approvalOn
-              ? 'Approval is on for this fan. A draft waits in Approvals before it sends.'
-              : null
+          : null
 
   const messages = useLive<MessageList>(
     selected ? `/api/chats/${encodeURIComponent(selected.user.uuid)}/messages?limit=50&markAsRead=false` : null,
@@ -351,7 +379,7 @@ export default function Inbox() {
                 </p>
                 <p className="hint" style={{ marginTop: 6 }}>
                   {steer.trim() ? `Steering: ${steer.trim()}` : 'No steering for this fan.'} These switches are
-                  saved in this browser. Sending is not wired, so no message leaves this screen.
+                  saved in this browser. A draft waits for you; nothing is sent from this app.
                 </p>
               </div>
 
@@ -390,21 +418,31 @@ export default function Inbox() {
                 )}
               </div>
 
-              <div className="composer">
-                <textarea className="textarea" placeholder="Read only in this build. Sending is not wired." disabled />
-                <div className="stack" style={{ gap: 6 }}>
-                  <Btn variant="primary" icon={<Send size={13} />} disabled>
-                    Send
+              <div style={{ borderTop: '1px solid var(--line-soft)', padding: '10px 12px 12px' }}>
+                {draft ? <DraftCard key={draft.id} draft={draft} /> : null}
+                <div className="row row--wrap" style={{ gap: 8, marginTop: draft ? 10 : 0 }}>
+                  <Btn
+                    size="sm"
+                    variant={draft ? 'line' : 'primary'}
+                    icon={<Wand2 size={12} />}
+                    onClick={writeDraft}
+                    disabled={drafting !== null || Boolean(pauseReason) || plans.loading}
+                  >
+                    {drafting === selected.user.uuid ? 'Writing…' : draft ? 'Draft again' : 'AI draft'}
                   </Btn>
-                  <Btn size="sm" variant="line" icon={<Wand2 size={12} />} disabled>
-                    AI draft
+                  <Btn size="sm" variant="ghost" onClick={() => go('settings')}>
+                    AI settings
                   </Btn>
                 </div>
+                {failed?.chatUuid === selected.user.uuid ? (
+                  <div className="alert" role="alert" style={{ marginTop: 8 }}>
+                    <div>{failed.message}</div>
+                  </div>
+                ) : null}
+                <p className="hint" style={{ marginTop: 8 }}>
+                  Approving copies the text. Paste and send it on Fanvue: this app cannot write into a chat.
+                </p>
               </div>
-              <p className="hint" style={{ padding: '0 12px 12px' }}>
-                This screen reads chats. Sending a message from here is not wired, so a click cannot write into a real
-                chat.
-              </p>
             </>
           ) : (
             <div style={{ padding: 16 }}>
@@ -453,7 +491,7 @@ export default function Inbox() {
               <div className="panel__body" style={{ fontSize: 12.5, color: 'var(--text-dim)' }}>
                 <p style={{ margin: 0 }}>
                   Chats and messages come from Fanvue with the <code className="mono">read:chat</code> scope. This build
-                  does not send, take over or price anything. The AI switches above are saved in this browser only.
+                  does not send, take over or price anything. An AI draft sends this chat to the AI address you set.
                 </p>
                 <Btn size="sm" variant="ghost" onClick={() => go('yourai')} style={{ padding: 0, height: 22 }}>
                   Change the AI in one sentence
