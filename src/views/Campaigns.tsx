@@ -1,11 +1,16 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowUpRight,
   Clock,
+  GitBranch,
   Info,
+  Layers,
+  Megaphone,
   MessageSquare,
+  Plus,
   RotateCcw,
   Sparkles,
+  Trash2,
   Wand2,
   Zap,
 } from 'lucide-react'
@@ -24,8 +29,10 @@ import {
   Tabs,
 } from '../components/ui'
 import { dmPerformance, dmQueue, money, num, quietSequence, scripts, vaultItems } from '../data'
+import { ApiNotice } from '../components/ApiNotice'
+import { useLive, type ChatList, type MediaItem, type MediaList } from '../live'
 
-type Tab = 'dm' | 'quiet' | 'scripts'
+type Tab = 'dm' | 'quiet' | 'scripts' | 'mass' | 'drops' | 'funnels'
 type Opener = 'Natural reconnect' | 'Curiosity hook' | 'Warm tease' | 'Direct' | 'Custom'
 type Nudge = 'Soft' | 'Flirty' | 'Direct'
 
@@ -88,8 +95,82 @@ const scriptSteps = [
 
 type QueueRow = { id: string; name: string; audience: string; at: string; state: string }
 
+/* ---------- the selling tools ----------
+   A drop sends a set to an audience on a schedule. A funnel is a sequence of
+   steps over hours or days. A mass message is one send to many fans. All three
+   are planned here. Sending is not wired to Fanvue in this build, so the send
+   button stays off and the plan is kept in this browser. */
+
+type Drop = { id: string; name: string; audience: string; at: string; state: string }
+type FunnelStep = { kind: 'Free message' | 'Free image' | 'PPV offer'; text: string; wait: number }
+type Funnel = { id: string; name: string; steps: FunnelStep[] }
+type MassDraft = { id: string; text: string; audience: string; reach: number; at: string; price: string }
+
+const DROPS_KEY = 'backstage.drops'
+const FUNNELS_KEY = 'backstage.funnels'
+const MASS_KEY = 'backstage.mass'
+const SETS_KEY = 'backstage.vault.sets'
+
+function loadPlan<T>(key: string, fallback: T): T {
+  try {
+    const text = localStorage.getItem(key)
+    return text ? (JSON.parse(text) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function savePlan(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    /* the plan still holds for this window */
+  }
+}
+
+const EXAMPLE_DROPS: Drop[] = [
+  { id: 'ex-1', name: 'Balcony set, three parts', audience: 'Subscribers', at: 'Friday 21:00', state: 'Example' },
+  { id: 'ex-2', name: 'Weekend clip', audience: 'Top spenders', at: 'Saturday 22:30', state: 'Example' },
+]
+
+const EXAMPLE_FUNNEL: Funnel = {
+  id: 'fn-example',
+  name: 'Quiet fan restart (example)',
+  steps: [
+    { kind: 'Free message', text: 'You went quiet. I kept the last set aside.', wait: 0 },
+    { kind: 'Free image', text: 'One frame from it. The rest stays locked.', wait: 20 },
+    { kind: 'PPV offer', text: 'The full set, three parts. Part one opens the rest.', wait: 6 },
+  ],
+}
+
+/* What a mass message can filter on. These are facts in the chat list. The
+   follower, trial and subscriber split needs the fan list, which this build
+   does not read. */
+const MASS_FILTERS = [
+  { id: 'unread', label: 'Unread' },
+  { id: 'online', label: 'Online' },
+  { id: 'top', label: 'Top spenders' },
+  { id: 'listed', label: 'On a list' },
+  { id: 'creator', label: 'Creator accounts' },
+  { id: 'all', label: 'All returned' },
+] as const
+
+type MassFilter = (typeof MASS_FILTERS)[number]['id']
+
+const TAB_NOTE: Record<Tab, string> = {
+  dm: 'Sent to a chosen audience, once, from the queue.',
+  quiet: 'Wakes fans who stopped replying. Off until you turn it on.',
+  scripts: 'Step by step flows the AI matches to a chat.',
+  mass: 'One message to many fans, at one price.',
+  drops: 'A set sent to an audience on a schedule.',
+  funnels: 'A sequence of steps over hours or days.',
+}
+
+const mediaTitle = (item: MediaItem) =>
+  item.name?.trim() || item.caption?.trim() || `Media ${item.uuid.slice(0, 6)}`
+
 export default function Campaigns() {
-  const [tab, setTab] = useState<Tab>('dm')
+  const [tab, setTab] = useState<Tab>('mass')
   const [draft, setDraft] = useState('')
   const [ideas, setIdeas] = useState<string[]>([])
   const [ideaSet, setIdeaSet] = useState(0)
@@ -104,6 +185,122 @@ export default function Campaigns() {
   const [includeEmpty, setIncludeEmpty] = useState(false)
   const [skipRecent, setSkipRecent] = useState(true)
   const [activeScript, setActiveScript] = useState('SC-1')
+
+  /* mass message */
+  const chats = useLive<ChatList>('/api/chats?size=50')
+  const media = useLive<MediaList>('/api/media?size=50&status=ready&variants=thumbnail')
+  const [massFilter, setMassFilter] = useState<MassFilter>('unread')
+  const [massText, setMassText] = useState('')
+  const [massFree, setMassFree] = useState(true)
+  const [massPrice, setMassPrice] = useState('18')
+  const [massMedia, setMassMedia] = useState('')
+  const [massAt, setMassAt] = useState('')
+  const [drafts, setDrafts] = useState<MassDraft[]>(() => loadPlan<MassDraft[]>(MASS_KEY, []))
+
+  /* drops */
+  const [drops, setDrops] = useState<Drop[]>(() => loadPlan<Drop[]>(DROPS_KEY, EXAMPLE_DROPS))
+  const [dropName, setDropName] = useState('')
+  const [dropSet, setDropSet] = useState('')
+  const [dropAudience, setDropAudience] = useState('Subscribers')
+  const [dropAt, setDropAt] = useState('')
+
+  /* funnels */
+  const [funnels, setFunnels] = useState<Funnel[]>(() => loadPlan<Funnel[]>(FUNNELS_KEY, [EXAMPLE_FUNNEL]))
+  const [funnelId, setFunnelId] = useState('fn-example')
+  const [stepKind, setStepKind] = useState<FunnelStep['kind']>('Free message')
+  const [stepText, setStepText] = useState('')
+  const [stepWait, setStepWait] = useState('6')
+
+  const chatRows = chats.data?.data ?? []
+  const reachRows = chatRows.filter((chat) => {
+    if (massFilter === 'all') return true
+    if (massFilter === 'unread') return chat.unreadMessagesCount > 0
+    if (massFilter === 'online') return chat.online
+    if (massFilter === 'top') return chat.user.isTopSpender
+    if (massFilter === 'listed') return (chat.customLists?.length ?? 0) > 0
+    return chat.isCreator
+  })
+  const reachLabel = MASS_FILTERS.find((f) => f.id === massFilter)?.label ?? 'Audience'
+
+  /* The sets booked in the Vault screen, read again whenever this tab opens. */
+  const vaultSets = useMemo(
+    () => loadPlan<{ id: string; name: string; price: number }[]>(SETS_KEY, []),
+    [tab],
+  )
+
+  const writeDrafts = (next: MassDraft[]) => {
+    setDrafts(next)
+    savePlan(MASS_KEY, next)
+  }
+
+  const writeDrops = (next: Drop[]) => {
+    setDrops(next)
+    savePlan(DROPS_KEY, next)
+  }
+
+  const writeFunnels = (next: Funnel[]) => {
+    setFunnels(next)
+    savePlan(FUNNELS_KEY, next)
+  }
+
+  const saveMassDraft = () => {
+    const text = massText.trim()
+    if (!text) return
+    const price = massFree ? 'Free' : money(Number(massPrice))
+    writeDrafts([
+      {
+        id: `draft-${Date.now()}`,
+        text,
+        audience: reachLabel,
+        reach: reachRows.length,
+        at: massAt || 'No time set',
+        price,
+      },
+      ...drafts,
+    ])
+    setMassText('')
+  }
+
+  const addDrop = () => {
+    const name = dropName.trim()
+    if (!name) return
+    writeDrops([
+      {
+        id: `drop-${Date.now()}`,
+        name,
+        audience: `${dropAudience}${dropSet ? ` · ${dropSet}` : ''}`,
+        at: dropAt || 'No time set',
+        state: 'Planned',
+      },
+      ...drops.filter((drop) => drop.state !== 'Example'),
+    ])
+    setDropName('')
+    setDropAt('')
+    setDropSet('')
+  }
+
+  const activeFunnel = funnels.find((funnel) => funnel.id === funnelId) ?? funnels[0] ?? null
+
+  const addFunnel = () => {
+    const next: Funnel = { id: `fn-${Date.now()}`, name: `Funnel ${funnels.length + 1}`, steps: [] }
+    writeFunnels([...funnels, next])
+    setFunnelId(next.id)
+  }
+
+  const addStep = () => {
+    if (!activeFunnel || !stepText.trim()) return
+    const step: FunnelStep = {
+      kind: stepKind,
+      text: stepText.trim(),
+      wait: Math.max(0, Math.round(Number(stepWait) || 0)),
+    }
+    writeFunnels(
+      funnels.map((funnel) =>
+        funnel.id === activeFunnel.id ? { ...funnel, steps: [...funnel.steps, step] } : funnel,
+      ),
+    )
+    setStepText('')
+  }
 
   const toggleIn = (name: string) =>
     setInclude((cur) => (cur.includes(name) ? cur.filter((c) => c !== name) : [...cur, name]))
@@ -140,13 +337,13 @@ export default function Campaigns() {
     <div className="page">
       <PageHead
         title="Campaigns"
-        lede="One place for mass DMs, quiet fan sequences and scripts. Every send is written in Mira's voice and held to the same limits."
+        lede="One place for mass DMs, content drops, funnels, quiet fan sequences and scripts. Every send is written in the persona voice and held to the same limits."
         actions={
           <>
             <Btn variant="line" icon={<ArrowUpRight size={14} />} onClick={() => setTab('scripts')}>
               View live runs
             </Btn>
-            <Btn variant="primary" icon={<Zap size={14} />} onClick={() => setTab('dm')}>
+            <Btn variant="primary" icon={<Zap size={14} />} onClick={() => setTab('mass')}>
               New campaign
             </Btn>
           </>
@@ -158,18 +355,15 @@ export default function Campaigns() {
           value={tab}
           onChange={setTab}
           options={[
+            { value: 'mass', label: 'Mass message' },
+            { value: 'drops', label: 'Content drops' },
+            { value: 'funnels', label: 'Funnels' },
             { value: 'dm', label: 'Mass DMs' },
             { value: 'quiet', label: 'Re-engagement' },
             { value: 'scripts', label: 'Scripts' },
           ]}
         />
-        <span className="meta">
-          {tab === 'dm'
-            ? 'Sent to a chosen audience, once, from the queue.'
-            : tab === 'quiet'
-              ? 'Wakes fans who stopped replying. Off until you turn it on.'
-              : 'Step by step flows the AI matches to a chat.'}
-        </span>
+        <span className="meta">{TAB_NOTE[tab]}</span>
       </div>
 
       {tab === 'dm' && (
@@ -218,7 +412,7 @@ export default function Campaigns() {
 
                   {ideas.length > 0 && (
                     <div className="stack stack--sm">
-                      <span className="label">Options in Mira's voice</span>
+                      <span className="label">Options in the persona voice</span>
                       {ideas.map((idea) => (
                         <button
                           key={idea}
@@ -751,6 +945,531 @@ export default function Campaigns() {
                 inbox is on the next list.
               </p>
             </Panel>
+          </div>
+        </div>
+      )}
+
+      {tab === 'mass' && (
+        <div className="split">
+          <div className="stack">
+            <Panel
+              title="Mass message"
+              hint="One send to many fans, at one price. The reach counts the chats Fanvue returned."
+              actions={<Badge tone="quiet">{reachRows.length} in reach</Badge>}
+            >
+              <ApiNotice loading={chats.loading} error={chats.error} reload={chats.reload} what="chats" />
+
+              <div className="stack" style={{ marginTop: 12 }}>
+                <div>
+                  <div className="label" style={{ marginBottom: 6 }}>
+                    Audience
+                  </div>
+                  <div className="row row--wrap">
+                    {MASS_FILTERS.map((filter) => (
+                      <button
+                        key={filter.id}
+                        className={`pill${massFilter === filter.id ? ' is-active' : ''}`}
+                        onClick={() => setMassFilter(filter.id)}
+                      >
+                        {filter.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="hint">
+                    Fanvue returned {chatRows.length} chats, so the reach counts those only. The list holds 50
+                    at most. A true audience count needs the fan list scope.
+                  </p>
+                </div>
+
+                <div className="grid grid--2">
+                  <Field label="Media" hint="One item from the vault. Leave it empty for text only.">
+                    <select
+                      className="select select--sm"
+                      value={massMedia}
+                      onChange={(e) => setMassMedia(e.target.value)}
+                    >
+                      <option value="">No media</option>
+                      {(media.data?.data ?? []).map((item) => (
+                        <option key={item.uuid} value={item.uuid}>
+                          {mediaTitle(item)}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                  <Field label="Price" hint="Free, or a price you type. One price for the whole send.">
+                    <div className="row" style={{ gap: 6 }}>
+                      <Pills
+                        value={massFree ? 'free' : 'paid'}
+                        onChange={(value) => setMassFree(value === 'free')}
+                        options={[
+                          { value: 'free', label: 'Free' },
+                          { value: 'paid', label: 'Paid' },
+                        ]}
+                      />
+                      {!massFree ? (
+                        <input
+                          className="input input--sm"
+                          type="number"
+                          min="1"
+                          step="1"
+                          style={{ width: 84 }}
+                          value={massPrice}
+                          onChange={(e) => setMassPrice(e.target.value)}
+                          aria-label="Price in dollars"
+                        />
+                      ) : null}
+                    </div>
+                  </Field>
+                  <Field label="Send at" hint="Optional. The time is a plan, not a promise.">
+                    <input
+                      className="input input--sm"
+                      type="datetime-local"
+                      value={massAt}
+                      onChange={(e) => setMassAt(e.target.value)}
+                      aria-label="Send time"
+                    />
+                  </Field>
+                  <Field label="Media loaded" hint="From the connected Fanvue vault.">
+                    <span className="meta">
+                      {media.error
+                        ? 'The media call failed.'
+                        : `${media.data?.data?.length ?? 0} ready items`}
+                    </span>
+                  </Field>
+                </div>
+
+                <Field label="Message" hint="One idea. Links and handles are not allowed.">
+                  <textarea
+                    className="textarea"
+                    value={massText}
+                    maxLength={500}
+                    onChange={(e) => setMassText(e.target.value)}
+                    placeholder="Write the message to this audience."
+                  />
+                </Field>
+
+                <div className="row row--between">
+                  <span className="meta">{massText.length} / 500 characters</span>
+                  <div className="row">
+                    <Btn size="sm" variant="ghost" onClick={() => setMassText('')} disabled={!massText.trim()}>
+                      Clear
+                    </Btn>
+                    <Btn size="sm" variant="line" disabled={!massText.trim()} onClick={saveMassDraft}>
+                      Save draft
+                    </Btn>
+                    <Btn
+                      size="sm"
+                      variant="primary"
+                      icon={<Megaphone size={13} />}
+                      disabled
+                      title="Sending is not wired to Fanvue in this build."
+                    >
+                      Send to {reachRows.length}
+                    </Btn>
+                  </div>
+                </div>
+                <p className="hint" style={{ margin: 0 }}>
+                  The send button is off. This build reads Fanvue and does not write to a chat.
+                </p>
+              </div>
+            </Panel>
+
+            <Panel
+              title="Drafts"
+              hint="Kept in this browser. Nothing leaves the machine."
+              actions={<Badge tone="quiet">{drafts.length}</Badge>}
+              flush
+            >
+              {drafts.length === 0 ? (
+                <div style={{ padding: 16 }}>
+                  <p className="hint" style={{ margin: 0 }}>
+                    No drafts yet. Write a message and press Save draft.
+                  </p>
+                </div>
+              ) : (
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Message</th>
+                      <th>Audience</th>
+                      <th className="num">Reach</th>
+                      <th>Price</th>
+                      <th>Send at</th>
+                      <th />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {drafts.map((draft) => (
+                      <tr key={draft.id}>
+                        <td style={{ maxWidth: 280 }}>
+                          <div className="table__name">{draft.text}</div>
+                        </td>
+                        <td className="table__sub">{draft.audience}</td>
+                        <td className="num">{draft.reach}</td>
+                        <td className="table__sub">{draft.price}</td>
+                        <td className="table__sub">{draft.at}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <Btn
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => writeDrafts(drafts.filter((d) => d.id !== draft.id))}
+                          >
+                            <Trash2 size={13} />
+                          </Btn>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </Panel>
+          </div>
+
+          <div className="stack">
+            <Panel title="Before you send" hint="Three checks, against this plan.">
+              <div className="stack" style={{ gap: 10 }}>
+                {[
+                  {
+                    ok: reachRows.length > 0,
+                    label: `${reachRows.length} fans in the audience`,
+                  },
+                  {
+                    ok: massFree || Number(massPrice) > 0,
+                    label: massFree ? 'Free send' : `Price set at ${money(Number(massPrice))}`
+                  },
+                  {
+                    ok: Boolean(massText.trim()),
+                    label: massText.trim() ? 'Message written' : 'Message is empty',
+                  },
+                ].map((check) => (
+                  <div key={check.label} className="row row--between">
+                    <span style={{ fontSize: 13 }}>{check.label}</span>
+                    <Badge tone={check.ok ? 'jade' : 'quiet'}>{check.ok ? 'Ready' : 'Open'}</Badge>
+                  </div>
+                ))}
+              </div>
+              <p className="hint" style={{ marginTop: 10 }}>
+                A mass message charges the price you type, across the whole audience. It is not the same as a
+                PPV offer inside a chat.
+              </p>
+            </Panel>
+
+            <Panel title="Reach by filter" hint="Counted from the returned chats.">
+              <div className="stack stack--sm">
+                {MASS_FILTERS.map((filter) => {
+                  const count = chatRows.filter((chat) => {
+                    if (filter.id === 'all') return true
+                    if (filter.id === 'unread') return chat.unreadMessagesCount > 0
+                    if (filter.id === 'online') return chat.online
+                    if (filter.id === 'top') return chat.user.isTopSpender
+                    if (filter.id === 'listed') return (chat.customLists?.length ?? 0) > 0
+                    return chat.isCreator
+                  }).length
+                  return (
+                    <div key={filter.id} className="row row--between" style={{ fontSize: 13 }}>
+                      <span>{filter.label}</span>
+                      <span className="num" style={{ color: 'var(--text-dim)' }}>
+                        {count}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+            </Panel>
+
+            <div className="alert">
+              <Info size={14} />
+              <span>
+                Creator accounts are other creators, not fans. They are in the list so you can leave them out.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'drops' && (
+        <div className="split">
+          <div className="stack">
+            <Panel
+              title="Content drops"
+              hint="A set that goes to a chosen audience at a time you pick."
+              actions={<Badge tone="quiet">{drops.length} planned</Badge>}
+              flush
+            >
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Drop</th>
+                    <th>Audience</th>
+                    <th>Send at</th>
+                    <th>State</th>
+                    <th />
+                  </tr>
+                </thead>
+                <tbody>
+                  {drops.length === 0 ? (
+                    <tr>
+                      <td colSpan={5}>
+                        <p className="hint" style={{ margin: 0 }}>
+                          No drops planned. Build one under the table.
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    drops.map((drop) => (
+                      <tr key={drop.id}>
+                        <td className="table__name">{drop.name}</td>
+                        <td className="table__sub">{drop.audience}</td>
+                        <td className="table__sub">{drop.at}</td>
+                        <td>
+                          <Badge tone={drop.state === 'Example' ? 'quiet' : 'gilt'}>{drop.state}</Badge>
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          <Btn
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => writeDrops(drops.filter((d) => d.id !== drop.id))}
+                          >
+                            <Trash2 size={13} />
+                          </Btn>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <div className="panel__foot">
+                <Layers size={13} />
+                Two example rows are shown until you add your own drop.
+              </div>
+            </Panel>
+
+            <Panel title="Plan a drop" hint="Name it, pick a set, choose who gets it and when.">
+              <div className="grid grid--2">
+                <Field label="Name">
+                  <input
+                    className="input input--sm"
+                    value={dropName}
+                    onChange={(e) => setDropName(e.target.value)}
+                    placeholder="For example: Balcony set"
+                    maxLength={60}
+                  />
+                </Field>
+                <Field label="Set" hint={vaultSets.length ? undefined : 'No set booked in the Vault yet.'}>
+                  <select
+                    className="select select--sm"
+                    value={dropSet}
+                    onChange={(e) => setDropSet(e.target.value)}
+                  >
+                    <option value="">No set</option>
+                    {vaultSets.map((set) => (
+                      <option key={set.id} value={set.name}>
+                        {set.name}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Audience">
+                  <select
+                    className="select select--sm"
+                    value={dropAudience}
+                    onChange={(e) => setDropAudience(e.target.value)}
+                  >
+                    <option>Subscribers</option>
+                    <option>Top spenders</option>
+                    <option>Unread</option>
+                    <option>Online</option>
+                    <option>Everyone</option>
+                  </select>
+                </Field>
+                <Field label="Send at">
+                  <input
+                    className="input input--sm"
+                    type="datetime-local"
+                    value={dropAt}
+                    onChange={(e) => setDropAt(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <div className="row" style={{ marginTop: 12, justifyContent: 'flex-end' }}>
+                <Btn variant="primary" size="sm" icon={<Plus size={13} />} disabled={!dropName.trim()} onClick={addDrop}>
+                  Add drop
+                </Btn>
+              </div>
+            </Panel>
+          </div>
+
+          <div className="stack">
+            <Panel title="How a drop works" hint="Three rules that keep it clean.">
+              <div className="stack stack--sm">
+                <KV k="Price" v="The set price, plus the fan's tier share" />
+                <KV k="Audience" v="One filter for the whole send" />
+                <KV k="Repeat" v="No send twice in one day" />
+              </div>
+              <p className="hint" style={{ marginTop: 10 }}>
+                A drop is not a mass message. A mass message sends media at a price you type. A drop sends an
+                ordered set, so each part unlocks the next.
+              </p>
+            </Panel>
+
+            <div className="alert">
+              <Info size={14} />
+              <span>
+                Nothing sends from this console yet. A planned drop waits here until sending is wired to
+                Fanvue.
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'funnels' && (
+        <div className="split">
+          <div className="stack">
+            <Panel
+              title="Funnels"
+              hint="A sequence of steps over hours or days. A reply stops the funnel."
+              actions={
+                <Btn size="sm" variant="line" icon={<Plus size={13} />} onClick={addFunnel}>
+                  New funnel
+                </Btn>
+              }
+            >
+              <div className="row row--wrap">
+                {funnels.map((funnel) => (
+                  <button
+                    key={funnel.id}
+                    className={`pill${activeFunnel?.id === funnel.id ? ' is-active' : ''}`}
+                    onClick={() => setFunnelId(funnel.id)}
+                  >
+                    {funnel.name}
+                  </button>
+                ))}
+              </div>
+
+              {activeFunnel ? (
+                <div className="stack" style={{ marginTop: 14 }}>
+                  <div className="row row--between">
+                    <span className="section-title" style={{ fontSize: 13 }}>
+                      {activeFunnel.name}
+                    </span>
+                    <Btn
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        const next = funnels.filter((funnel) => funnel.id !== activeFunnel.id)
+                        writeFunnels(next)
+                        setFunnelId(next[0]?.id ?? '')
+                      }}
+                    >
+                      Remove funnel
+                    </Btn>
+                  </div>
+
+                  {activeFunnel.steps.length === 0 ? (
+                    <p className="hint" style={{ margin: 0 }}>
+                      No steps yet. Add the first step below.
+                    </p>
+                  ) : (
+                    activeFunnel.steps.map((step, i) => (
+                      <div key={`${step.kind}-${i}`} className="row row--top" style={{ gap: 11 }}>
+                        <span className="kbd" style={{ marginTop: 2 }}>
+                          {i + 1}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="row" style={{ gap: 7 }}>
+                            <span className="section-title" style={{ fontSize: 13 }}>
+                              {step.kind}
+                            </span>
+                            {step.wait > 0 ? <Badge tone="quiet">Wait {step.wait} h</Badge> : null}
+                          </div>
+                          <p style={{ margin: '3px 0 0', fontSize: 13, lineHeight: 1.5 }}>{step.text}</p>
+                        </div>
+                        <Btn
+                          size="sm"
+                          variant="ghost"
+                          aria-label={`Remove step ${i + 1}`}
+                          onClick={() =>
+                            writeFunnels(
+                              funnels.map((funnel) =>
+                                funnel.id === activeFunnel.id
+                                  ? { ...funnel, steps: funnel.steps.filter((_, index) => index !== i) }
+                                  : funnel,
+                              ),
+                            )
+                          }
+                        >
+                          <Trash2 size={13} />
+                        </Btn>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </Panel>
+
+            <Panel title="Add a step" hint="A step is one message, one image or one offer.">
+              <div className="grid grid--2">
+                <Field label="Kind">
+                  <select
+                    className="select select--sm"
+                    value={stepKind}
+                    onChange={(e) => setStepKind(e.target.value as FunnelStep['kind'])}
+                  >
+                    <option>Free message</option>
+                    <option>Free image</option>
+                    <option>PPV offer</option>
+                  </select>
+                </Field>
+                <Field label="Wait before this step, hours">
+                  <input
+                    className="input input--sm"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={stepWait}
+                    onChange={(e) => setStepWait(e.target.value)}
+                  />
+                </Field>
+              </div>
+              <Field label="Text">
+                <textarea
+                  className="textarea"
+                  value={stepText}
+                  maxLength={300}
+                  onChange={(e) => setStepText(e.target.value)}
+                  placeholder="What the AI says at this step."
+                />
+              </Field>
+              <div className="row" style={{ marginTop: 10, justifyContent: 'flex-end' }}>
+                <Btn size="sm" variant="primary" disabled={!stepText.trim() || !activeFunnel} onClick={addStep}>
+                  Add step
+                </Btn>
+              </div>
+            </Panel>
+          </div>
+
+          <div className="stack">
+            <Panel title="How a funnel works" hint="A reply is the stop signal.">
+              <div className="stack stack--sm">
+                <KV k="Start" v="A buying signal, a quiet fan or a mass reply" />
+                <KV k="Steps" v="Free words first, then media, then an offer" />
+                <KV k="Stop" v="A fan reply, a purchase or the timeout" />
+                <KV k="Stored" v="This browser" />
+              </div>
+              <p className="hint" style={{ marginTop: 10 }}>
+                A funnel is not a script. A script matches one chat and runs step by step inside it. A funnel
+                moves a fan through steps on a clock.
+              </p>
+            </Panel>
+
+            <div className="alert">
+              <GitBranch size={14} />
+              <span>
+                Steps are saved here and never sent. Sending from a funnel needs the write scope, which this
+                build does not use.
+              </span>
+            </div>
           </div>
         </div>
       )}

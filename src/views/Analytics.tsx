@@ -23,6 +23,8 @@ import {
   topFans,
 } from '../data'
 import { useFanvueAuth } from '../auth'
+import { ApiNotice } from '../components/ApiNotice'
+import { useLive, usd, type ChatList, type PostList } from '../live'
 import { go } from '../nav'
 
 type RangeKey = '7' | '14' | '30'
@@ -95,6 +97,14 @@ export default function Analytics() {
   const netRevenue = revenue.net
   const cancelTotal = cancellations.reduce((sum, c) => sum + c.count, 0)
   const topSpend = topFans.reduce((sum, f) => sum + f.spend, 0)
+
+  /* The live side of this page reads only what Fanvue returns. The post tips
+     are cents, so usd() turns them into dollars. */
+  const livePosts = useLive<PostList>('/api/posts?size=50')
+  const liveChats = useLive<ChatList>('/api/chats?size=50')
+  const tipped = (livePosts.data?.data ?? []).filter((p) => (p.tips?.totalGross ?? 0) > 0)
+  const tipTotal = tipped.reduce((sum, p) => sum + (p.tips?.totalGross ?? 0), 0)
+  const topLive = (liveChats.data?.data ?? []).filter((c) => c.user.isTopSpender).slice(0, 5)
 
   return (
     <div className="page">
@@ -169,6 +179,117 @@ export default function Analytics() {
             />
           </Panel>
         </div>
+
+        <Panel
+          title="Impact from Fanvue"
+          hint="What Fanvue reports for posts, and the fans it marks as top spenders"
+          actions={
+            <Badge tone={fanvue?.connected ? 'jade' : 'quiet'}>
+              {fanvue?.connected ? 'Live' : 'Not connected'}
+            </Badge>
+          }
+          foot={
+            <span>
+              Per-message attribution needs a revenue figure on each message. Fanvue does not return one, so
+              this panel stays empty instead of showing a guess.
+            </span>
+          }
+        >
+          <ApiNotice
+            loading={livePosts.loading}
+            error={livePosts.error}
+            reload={livePosts.reload}
+            what="post tips"
+          />
+
+          <div className="statgrid">
+            <Stat
+              label="Tips on posts"
+              value={tipTotal ? (usd(tipTotal) ?? '—') : 'none returned'}
+              note="From Fanvue, all returned posts"
+            />
+            <Stat
+              label="Posts with tips"
+              value={num(tipped.length)}
+              note={`${num(livePosts.data?.data?.length ?? 0)} posts returned`}
+            />
+            <Stat label="Per message" value="not returned" note="No revenue field on a message" />
+          </div>
+
+          {tipped.length ? (
+            <table className="table" style={{ marginTop: 12 }}>
+              <thead>
+                <tr>
+                  <th>Post</th>
+                  <th className="num">Tips</th>
+                  <th className="num">Gross</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tipped.slice(0, 6).map((p) => (
+                  <tr key={p.uuid}>
+                    <td>
+                      <div className="table__name">
+                        {p.text?.slice(0, 70) || 'Post without text'}
+                      </div>
+                      <div className="table__sub">
+                        {p.createdAt
+                          ? new Date(p.createdAt).toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                            })
+                          : 'date not returned'}
+                      </div>
+                    </td>
+                    <td className="num">{num(p.tips.count)}</td>
+                    <td className="num" style={{ color: 'var(--gilt)' }}>
+                      {usd(p.tips.totalGross) ?? '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="hint" style={{ marginTop: 12 }}>
+              No post has a tip in the answer from Fanvue. Nothing is listed until one does.
+            </p>
+          )}
+
+          <hr className="rule" />
+          <div className="row row--between" style={{ marginBottom: 6 }}>
+            <span className="section-title" style={{ fontSize: 13 }}>
+              Top spenders, from live chats
+            </span>
+            <Btn size="sm" variant="line" onClick={() => go('fans')}>
+              Open Fans
+            </Btn>
+          </div>
+          <ApiNotice
+            loading={liveChats.loading}
+            error={liveChats.error}
+            reload={liveChats.reload}
+            what="fans"
+          />
+          {topLive.length ? (
+            topLive.map((c) => {
+              const name = c.user.displayName || c.user.nickname || c.user.handle
+              return (
+                <div key={c.user.uuid} className="row row--between" style={{ padding: '5px 0' }}>
+                  <div className="row" style={{ gap: 8 }}>
+                    <Avatar name={name} size="sm" />
+                    <div>
+                      <div style={{ fontSize: 13 }}>{name}</div>
+                      <div className="meta">@{c.user.handle}</div>
+                    </div>
+                  </div>
+                  <Badge tone="jade">Top spender</Badge>
+                </div>
+              )
+            })
+          ) : (
+            <p className="hint">Fanvue marks no fan as a top spender right now.</p>
+          )}
+        </Panel>
 
         <div className="split">
           <Panel

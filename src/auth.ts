@@ -2,7 +2,7 @@
    Fanvue connection looks like. If the server is not running, the UI says so
    instead of pretending to be connected. */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 
 export const DEFAULT_SCOPES = [
   'read:self',
@@ -29,6 +29,31 @@ export type FanvueAuth = {
   lastError?: string | null
 }
 
+/* The seat in use changed. Every hook that shows the account listens, so the
+   rail and the top bar follow the switch at once. */
+const ACCOUNT_EVENT = 'backstage:account'
+
+/* Counts the switches, so a read can tell which account its answer is for. */
+let accountEpoch = 0
+
+export function announceAccountChange() {
+  accountEpoch += 1
+  window.dispatchEvent(new Event(ACCOUNT_EVENT))
+}
+
+function onAccountChange(listener: () => void) {
+  window.addEventListener(ACCOUNT_EVENT, listener)
+  return () => window.removeEventListener(ACCOUNT_EVENT, listener)
+}
+
+export function useAccountEpoch() {
+  return useSyncExternalStore(
+    onAccountChange,
+    () => accountEpoch,
+    () => accountEpoch,
+  )
+}
+
 export function useFanvueAuth() {
   const [state, setState] = useState<FanvueAuth | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -53,7 +78,12 @@ export function useFanvueAuth() {
     /* The server renews the token by itself. This only keeps the screen in
        step, so "min left" falls instead of freezing at the value from load. */
     const timer = setInterval(() => void reload(), 60_000)
-    return () => clearInterval(timer)
+    const onAccount = () => void reload()
+    window.addEventListener(ACCOUNT_EVENT, onAccount)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener(ACCOUNT_EVENT, onAccount)
+    }
   }, [reload])
 
   return { state, error, reload }

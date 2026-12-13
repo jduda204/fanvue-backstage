@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   CalendarDays,
   Check,
@@ -58,6 +58,46 @@ function monthCells(): Cell[] {
   return cells
 }
 
+/* The weekly feed plan and the story slots. Posting from this console is not
+   wired, so every entry here is a plan. It is saved in this browser. */
+type FeedSlot = { id: string; day: string; time: string; kind: 'Photo set' | 'Clip' | 'Story' }
+type StorySlot = { id: string; caption: string; audience: string }
+type FeedPlan = { auto: boolean; slots: FeedSlot[]; stories: StorySlot[] }
+
+const FEED_KEY = 'backstage.feed'
+const FEED_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const FEED_KINDS: FeedSlot['kind'][] = ['Photo set', 'Clip', 'Story']
+
+const DEFAULT_FEED: FeedPlan = {
+  auto: false,
+  slots: [
+    { id: 'f1', day: 'Mon', time: '20:45', kind: 'Photo set' },
+    { id: 'f2', day: 'Wed', time: '21:10', kind: 'Clip' },
+    { id: 'f3', day: 'Fri', time: '21:30', kind: 'Photo set' },
+    { id: 'f4', day: 'Sun', time: '20:30', kind: 'Clip' },
+  ],
+  stories: [
+    { id: 's1', caption: 'Morning light, no filter.', audience: 'Subscribers' },
+    { id: 's2', caption: 'Two frames from the new set.', audience: 'Subscribers' },
+    { id: 's3', caption: 'Answering three messages tonight.', audience: 'Followers' },
+  ],
+}
+
+function readFeed(): FeedPlan {
+  try {
+    const text = localStorage.getItem(FEED_KEY)
+    if (!text) return DEFAULT_FEED
+    const saved = JSON.parse(text) as Partial<FeedPlan>
+    return {
+      auto: Boolean(saved.auto),
+      slots: Array.isArray(saved.slots) ? saved.slots : DEFAULT_FEED.slots,
+      stories: Array.isArray(saved.stories) ? saved.stories : DEFAULT_FEED.stories,
+    }
+  } catch {
+    return DEFAULT_FEED
+  }
+}
+
 export default function Posting() {
   const [tab, setTab] = useState<Tab>('calendar')
   const [posts, setPosts] = useState<Post[]>(allPosts)
@@ -86,6 +126,16 @@ export default function Posting() {
   const [skipPaid, setSkipPaid] = useState(true)
   const [skipPinned, setSkipPinned] = useState(true)
 
+  const [feed, setFeed] = useState<FeedPlan>(readFeed)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(FEED_KEY, JSON.stringify(feed))
+    } catch {
+      /* the plan still holds for this window */
+    }
+  }, [feed])
+
   const posted = posts.filter((p) => p.state === 'posted')
   const scheduled = posts.filter((p) => p.state === 'scheduled')
   const editing = posts.find((p) => p.id === editId) ?? null
@@ -99,7 +149,6 @@ export default function Posting() {
       ? `New set. ${p.price} dollars, and it stays between us.`
       : 'New one. No price on this, just for showing up.')
 
-  const next = scheduled.slice().sort((a, b) => a.day - b.day)[0]
   const addSlot = (day: string) =>
     setSlots((s) => ({ ...s, [day]: [...s[day], s[day].length >= 4 ? '22:45' : ['20:45', '21:30', '22:45'][s[day].length % 3]] }))
   const removeSlot = (day: string, i: number) =>
@@ -122,7 +171,7 @@ export default function Posting() {
         lede={`15 posts planned for December: ${counts.posted} sent, ${counts.scheduled} scheduled, ${counts.draft} draft. The next one goes out tonight at 21:40.`}
         actions={
           <>
-            <Btn variant="line" icon={<Upload size={14} />}>
+            <Btn variant="line" icon={<Upload size={14} />} disabled>
               Bulk schedule
             </Btn>
             <Btn
@@ -536,6 +585,186 @@ export default function Posting() {
             </Panel>
           </div>
         </div>
+      </div>
+
+      <div className="split" style={{ marginTop: 16 }}>
+        <Panel
+          title="Feed planner"
+          hint="The weekly plan the AI fills. A slot is a plan, not a sent post."
+          actions={<Badge tone="quiet">Plan only</Badge>}
+        >
+          <div className="row row--between" style={{ marginBottom: 10 }}>
+            <div>
+              <div style={{ fontSize: 13 }}>Auto-fill the next open slot</div>
+              <p className="hint">
+                On means the AI picks the post for each slot. Off means you pick it.
+              </p>
+            </div>
+            <Switch checked={feed.auto} onChange={(v) => setFeed((f) => ({ ...f, auto: v }))} />
+          </div>
+
+          {feed.slots.map((slot) => (
+            <div
+              key={slot.id}
+              className="row"
+              style={{ padding: '6px 0', borderBottom: '1px solid var(--line-soft)', gap: 6 }}
+            >
+              <select
+                className="select select--sm"
+                style={{ width: 78 }}
+                value={slot.day}
+                aria-label="Slot day"
+                onChange={(e) =>
+                  setFeed((f) => ({
+                    ...f,
+                    slots: f.slots.map((s) => (s.id === slot.id ? { ...s, day: e.target.value } : s)),
+                  }))
+                }
+              >
+                {FEED_DAYS.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+              <input
+                className="input input--sm"
+                style={{ width: 92 }}
+                type="time"
+                value={slot.time}
+                aria-label="Slot time"
+                onChange={(e) =>
+                  setFeed((f) => ({
+                    ...f,
+                    slots: f.slots.map((s) => (s.id === slot.id ? { ...s, time: e.target.value } : s)),
+                  }))
+                }
+              />
+              <select
+                className="select select--sm"
+                style={{ flex: 1, minWidth: 0 }}
+                value={slot.kind}
+                aria-label="Slot kind"
+                onChange={(e) =>
+                  setFeed((f) => ({
+                    ...f,
+                    slots: f.slots.map((s) =>
+                      s.id === slot.id ? { ...s, kind: e.target.value as FeedSlot['kind'] } : s,
+                    ),
+                  }))
+                }
+              >
+                {FEED_KINDS.map((k) => (
+                  <option key={k}>{k}</option>
+                ))}
+              </select>
+              <Btn
+                size="sm"
+                variant="ghost"
+                icon={<Trash2 size={12} />}
+                aria-label={`Remove the ${slot.day} slot`}
+                onClick={() => setFeed((f) => ({ ...f, slots: f.slots.filter((s) => s.id !== slot.id) }))}
+              />
+            </div>
+          ))}
+
+          <div className="row" style={{ marginTop: 10, gap: 6 }}>
+            <Btn
+              size="sm"
+              variant="line"
+              icon={<Plus size={12} />}
+              onClick={() =>
+                setFeed((f) => ({
+                  ...f,
+                  slots: [
+                    ...f.slots,
+                    { id: `f${Date.now()}`, day: 'Tue', time: '21:00', kind: 'Photo set' },
+                  ],
+                }))
+              }
+            >
+              Add slot
+            </Btn>
+            <span className="meta">{feed.slots.length} slots a week</span>
+          </div>
+          <p className="hint" style={{ marginTop: 10 }}>
+            The plan is saved in this browser. This console does not post, so nothing goes out from here.
+          </p>
+        </Panel>
+
+        <Panel
+          title="Stories"
+          hint="Short posts that live 24 hours"
+          actions={<Badge tone="gilt">{feed.stories.length} planned</Badge>}
+        >
+          <div className="stack stack--sm">
+            {feed.stories.map((story) => (
+              <div key={story.id} className="stack stack--sm">
+                <div className="row" style={{ gap: 6 }}>
+                  <input
+                    className="input input--sm"
+                    value={story.caption}
+                    placeholder="Caption"
+                    aria-label="Story caption"
+                    onChange={(e) =>
+                      setFeed((f) => ({
+                        ...f,
+                        stories: f.stories.map((s) =>
+                          s.id === story.id ? { ...s, caption: e.target.value } : s,
+                        ),
+                      }))
+                    }
+                  />
+                  <Btn
+                    size="sm"
+                    variant="ghost"
+                    icon={<Trash2 size={12} />}
+                    aria-label="Remove story"
+                    onClick={() =>
+                      setFeed((f) => ({ ...f, stories: f.stories.filter((s) => s.id !== story.id) }))
+                    }
+                  />
+                </div>
+                <div className="row row--between">
+                  <select
+                    className="select select--sm"
+                    style={{ width: 130 }}
+                    value={story.audience}
+                    aria-label="Story audience"
+                    onChange={(e) =>
+                      setFeed((f) => ({
+                        ...f,
+                        stories: f.stories.map((s) =>
+                          s.id === story.id ? { ...s, audience: e.target.value } : s,
+                        ),
+                      }))
+                    }
+                  >
+                    <option>Subscribers</option>
+                    <option>Followers</option>
+                    <option>Trial</option>
+                  </select>
+                  <span className="meta">Lives 24 hours</span>
+                </div>
+                <hr className="rule" />
+              </div>
+            ))}
+            <Btn
+              size="sm"
+              variant="line"
+              icon={<Plus size={12} />}
+              onClick={() =>
+                setFeed((f) => ({
+                  ...f,
+                  stories: [...f.stories, { id: `s${Date.now()}`, caption: '', audience: 'Subscribers' }],
+                }))
+              }
+            >
+              Add story
+            </Btn>
+          </div>
+          <p className="hint" style={{ marginTop: 10 }}>
+            A story slot is a plan. Posting to Fanvue from this console is not wired.
+          </p>
+        </Panel>
       </div>
 
       {/* post editor */}

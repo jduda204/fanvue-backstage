@@ -13,6 +13,7 @@ import {
 } from '../components/ui'
 import { money, persona } from '../data'
 import { go } from '../nav'
+import { useStoredState } from '../stored'
 
 const templates = [
   {
@@ -43,27 +44,88 @@ const audiences = [
   { key: 'subs', name: 'Subscribers', persona: 'Seductive Muse', level: 'Explicit (L3 to L4)', push: 'High' },
 ]
 
+/* The three engines VueMate offers. The choice is saved in this browser; the
+   console does not send replies, so it sets what a reply would use. */
+type Engine = 'gen2' | 'gen2pro' | 'ultra'
+
+const ENGINES: {
+  key: Engine
+  name: string
+  tag: string
+  who: string
+  reads: string
+  cost: string
+  adds: string[]
+}[] = [
+  {
+    key: 'gen2',
+    name: 'Gen 2',
+    tag: 'Fast set-up',
+    who: 'Almost every creator. This is the default.',
+    reads: 'The profile above: tone, style, limits and the sample replies.',
+    cost: 'From 1 credit · about 1.1 a reply',
+    adds: ['Quick set-up', 'Presets', 'DNA sliders', 'Texting style', 'Vocabulary', 'Relationship style'],
+  },
+  {
+    key: 'gen2pro',
+    name: 'Gen 2 Pro',
+    tag: 'Deep dossier',
+    who: 'A long, detailed character. A dossier rather than a short profile.',
+    reads: 'The full dossier, and the part of it that fits each message.',
+    cost: 'From 2 credits · about 2.1 a reply',
+    adds: ['Pre-reply read', 'Explicit voice', 'Inner life', 'Spender read', 'Attachment', 'Everyday life'],
+  },
+  {
+    key: 'ultra',
+    name: 'Gen 3 Ultra',
+    tag: 'Chat-and-sell agent',
+    who: 'Your best buyers, when a chat has to sell as well as talk.',
+    reads: 'The Gen 2 Pro dossier, the fan history and the offer ladder.',
+    cost: 'From 2 credits · about 2.2 a reply, plus 3% of direct sales',
+    adds: ['A true AI agent', 'Sells live sessions', 'Listens to voice notes', 'Brings back old moments', 'Expert JOI & ratings', 'Live Agent Panel'],
+  },
+]
+
+function readEngine(): Engine {
+  try {
+    const saved = localStorage.getItem('backstage.engine')
+    return saved === 'gen2pro' || saved === 'ultra' ? saved : 'gen2'
+  } catch {
+    return 'gen2'
+  }
+}
+
 export default function Persona() {
-  const [name, setName] = useState(persona.name)
-  const [age, setAge] = useState(String(persona.age))
-  const [location, setLocation] = useState(persona.location)
-  const [job, setJob] = useState(persona.job)
-  const [bio, setBio] = useState(persona.bio)
-  const [traits, setTraits] = useState<string[]>(persona.traits)
+  const [name, setName] = useStoredState('backstage.persona.name', persona.name)
+  const [age, setAge] = useStoredState('backstage.persona.age', String(persona.age))
+  const [location, setLocation] = useStoredState('backstage.persona.location', persona.location)
+  const [job, setJob] = useStoredState('backstage.persona.job', persona.job)
+  const [bio, setBio] = useStoredState('backstage.persona.bio', persona.bio)
+  const [traits, setTraits] = useStoredState<string[]>('backstage.persona.traits', persona.traits)
   const [newTrait, setNewTrait] = useState('')
 
-  const [tone, setTone] = useState('Teasing')
-  const [length, setLength] = useState('Short')
-  const [energy, setEnergy] = useState('Calm')
-  const [caps, setCaps] = useState('Sentence case')
-  const [emoji, setEmoji] = useState('Rare, 1 in 3 messages')
+  const [tone, setTone] = useStoredState('backstage.persona.tone', 'Teasing')
+  const [length, setLength] = useStoredState('backstage.persona.length', 'Short')
+  const [energy, setEnergy] = useStoredState('backstage.persona.energy', 'Calm')
+  const [caps, setCaps] = useStoredState('backstage.persona.caps', 'Sentence case')
+  const [emoji, setEmoji] = useStoredState('backstage.persona.emoji', 'Rare, 1 in 3 messages')
 
-  const [examples, setExamples] = useState(persona.examples)
-  const [rules, setRules] = useState(persona.rules.map((r) => `${r}`).join('\n'))
-  const [memory, setMemory] = useState(persona.memory)
-  const [template, setTemplate] = useState('muse')
-  const [disclose, setDisclose] = useState(false)
-  const [audienceRows, setAudienceRows] = useState(audiences)
+  const [examples, setExamples] = useStoredState('backstage.persona.examples', persona.examples)
+  const [rules, setRules] = useStoredState('backstage.persona.rules', persona.rules.map((r) => `${r}`).join('\n'))
+  const [memory, setMemory] = useStoredState('backstage.persona.memory', persona.memory)
+  const [template, setTemplate] = useStoredState('backstage.persona.template', 'muse')
+  const [disclose, setDisclose] = useStoredState('backstage.persona.disclose', false)
+  const [audienceRows, setAudienceRows] = useStoredState('backstage.persona.audienceRows', audiences)
+  const [engine, setEngine] = useState<Engine>(readEngine)
+
+  const pickEngine = (key: Engine) => {
+    setEngine(key)
+    try {
+      localStorage.setItem('backstage.engine', key)
+    } catch {
+      /* the choice still holds for this window */
+    }
+  }
 
   const addTrait = () => {
     const t = newTrait.trim()
@@ -90,13 +152,71 @@ export default function Persona() {
             <Btn variant="line" icon={<FlaskConical size={14} />} onClick={() => go('playground')}>
               Test your AI
             </Btn>
-            <Btn variant="primary">Save persona</Btn>
+            <Badge tone="quiet">Saved in this browser</Badge>
           </>
         }
       />
 
       <div className="split">
         <div className="stack">
+          <Panel
+            title="Engine"
+            hint="Which model writes a reply. Gen 2 is the default for almost everyone."
+            actions={<Badge tone="quiet">Not sending yet</Badge>}
+          >
+            <div className="stack stack--sm">
+              {ENGINES.map((e) => {
+                const active = engine === e.key
+                return (
+                  <button
+                    key={e.key}
+                    onClick={() => pickEngine(e.key)}
+                    className="panel"
+                    style={{
+                      textAlign: 'left',
+                      padding: '11px 13px',
+                      cursor: 'pointer',
+                      borderColor: active ? 'color-mix(in srgb, var(--rouge) 45%, transparent)' : undefined,
+                      background: active ? 'var(--rouge-wash)' : 'transparent',
+                    }}
+                    aria-pressed={active}
+                  >
+                    <div className="row row--between" style={{ gap: 8 }}>
+                      <div className="row" style={{ gap: 7 }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{e.name}</span>
+                        <Badge tone="quiet">{e.tag}</Badge>
+                      </div>
+                      {active ? <Badge tone="live">In use</Badge> : null}
+                    </div>
+                    <p className="hint" style={{ marginTop: 4 }}>
+                      {e.who}
+                    </p>
+                    <p className="hint">Reads: {e.reads}</p>
+                    <div className="row row--between" style={{ marginTop: 8 }}>
+                      <span className="meta">{e.cost}</span>
+                    </div>
+                    <div
+                      className="grid grid--2"
+                      style={{ gap: '4px 12px', marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--line-soft)' }}
+                    >
+                      {e.adds.map((item) => (
+                        <span key={item} className="row" style={{ gap: 6, fontSize: 12, color: 'var(--text-dim)' }}>
+                          <Check size={11} style={{ color: 'var(--jade)', flex: 'none' }} />
+                          {item}
+                        </span>
+                      ))}
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+            <p className="hint" style={{ marginTop: 10 }}>
+              The credit prices are the model vendor's published list, shown for comparison. VueMate prices
+              them this way, not Fanvue. This console does not send replies or buy credits, so the choice is
+              saved and used later.
+            </p>
+          </Panel>
+
           <Panel title="Profile" hint="What the AI knows it is, before it reads a single message.">
             <div className="stack">
               <div className="grid grid--2">

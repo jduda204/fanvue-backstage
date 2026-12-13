@@ -9,7 +9,8 @@
     "dev:all": "node scripts/dev.mjs",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test test/server.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

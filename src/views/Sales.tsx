@@ -107,6 +107,9 @@ export default function Sales() {
   )
   const [tips, setTips] = useState(true)
   const [perFan, setPerFan] = useState(true)
+  const [quoteFlat, setQuoteFlat] = useState('35')
+  const [quoteMinute, setQuoteMinute] = useState('4')
+  const [quoteMinimum, setQuoteMinimum] = useState('5')
 
   const current = strategies.find((s) => s.key === strategy) ?? strategies[0]
   const revenue = offers.reduce((sum, o) => sum + o.revenue, 0)
@@ -325,6 +328,57 @@ export default function Sales() {
                     month.
                   </p>
                 </div>
+              </Panel>
+
+              <Panel title="Custom requests" hint="A quote for a request that no vault set matches">
+                <div className="grid grid--2">
+                  <Field label="Flat quote">
+                    <div className="row" style={{ gap: 6 }}>
+                      <span className="meta">$</span>
+                      <input
+                        className="input input--sm"
+                        type="number"
+                        min="3"
+                        value={quoteFlat}
+                        onChange={(e) => setQuoteFlat(e.target.value)}
+                        aria-label="Flat quote in dollars"
+                      />
+                    </div>
+                  </Field>
+                  <Field label="Per minute">
+                    <div className="row" style={{ gap: 6 }}>
+                      <span className="meta">$</span>
+                      <input
+                        className="input input--sm"
+                        type="number"
+                        min="1"
+                        value={quoteMinute}
+                        onChange={(e) => setQuoteMinute(e.target.value)}
+                        aria-label="Price per minute in dollars"
+                      />
+                    </div>
+                  </Field>
+                </div>
+                <div className="row row--between" style={{ marginTop: 10 }}>
+                  <span style={{ fontSize: 13 }}>Shortest clip it will quote</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    <input
+                      className="input input--sm"
+                      type="number"
+                      min="1"
+                      max="60"
+                      style={{ width: 70 }}
+                      value={quoteMinimum}
+                      onChange={(e) => setQuoteMinimum(e.target.value)}
+                      aria-label="Minimum minutes"
+                    />
+                    <span className="meta">minutes</span>
+                  </div>
+                </div>
+                <p className="hint">
+                  The quote is the flat figure, or the rate times the minutes agreed. Below the lowest
+                  price in Settings the AI declines and moves the chat to you.
+                </p>
               </Panel>
             </div>
           </div>

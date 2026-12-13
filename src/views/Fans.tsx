@@ -1,7 +1,7 @@
 /* Fans: every row is a chat on the connected Fanvue account. No figures are
    added here that Fanvue did not return. */
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, MessageSquare, RefreshCw, Search } from 'lucide-react'
 import {
   Avatar,
@@ -9,22 +9,37 @@ import {
   Btn,
   Drawer,
   Empty,
+  Field,
   KV,
   PageHead,
   Panel,
   Seg,
   Stat,
+  Switch,
   Tabs,
 } from '../components/ui'
 import { ApiNotice } from '../components/ApiNotice'
+import { needsApproval, useAiSettings } from '../autopilot'
+import { LEVELS, membershipOf, useMemberships, type Membership } from '../membership'
 import { dayLabel, timeAgo, useLive, type ChatList, type ChatSummary } from '../live'
 import { go } from '../nav'
+import { tierOf } from './Rankd'
 
 type TabKey = 'all' | 'unread' | 'online' | 'top'
 type SortKey = 'seen' | 'unread'
 
 const nameOf = (chat: ChatSummary) => chat.user.displayName || chat.user.nickname || chat.user.handle
 const dash = '—'
+
+/* The plan Fanvue returned for this fan, and the reply level it allows. */
+function PlanCell({ plan }: { plan: Membership }) {
+  return (
+    <div className="row row--wrap" style={{ gap: 6 }}>
+      <Badge tone={plan.paid ? 'gilt' : 'quiet'}>{plan.type}</Badge>
+      {plan.level !== plan.type ? <span className="table__sub">{plan.level}</span> : null}
+    </div>
+  )
+}
 
 const snippetOf = (chat: ChatSummary) => {
   const last = chat.lastMessage
@@ -39,9 +54,13 @@ export default function Fans() {
   const [sort, setSort] = useState<SortKey>('seen')
   const [query, setQuery] = useState('')
   const [openUuid, setOpenUuid] = useState<string | null>(null)
+  const [steer, setSteer] = useState('')
 
+  const ai = useAiSettings()
   const chats = useLive<ChatList>('/api/chats?size=50')
   const list = useMemo(() => chats.data?.data ?? [], [chats.data])
+  const plans = useMemberships(list.map((chat) => chat.user.uuid))
+  const planFor = (uuid: string) => membershipOf(uuid, plans.byUuid, plans.statuses)
 
   const unread = list.reduce((n, chat) => n + chat.unreadMessagesCount, 0)
   const online = list.filter((chat) => chat.online).length
@@ -68,6 +87,13 @@ export default function Fans() {
   }, [list, tab, sort, query])
 
   const selected = list.find((chat) => chat.user.uuid === openUuid) ?? null
+  const selectedPlan = selected ? planFor(selected.user.uuid) : null
+
+  /* The steering text comes from this chat's saved note, when one exists. */
+  useEffect(() => {
+    setSteer(openUuid ? (ai.chat(openUuid).steer ?? '') : '')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openUuid])
 
   const open = (chat: ChatSummary) => setOpenUuid(chat.user.uuid)
 
@@ -101,6 +127,9 @@ export default function Fans() {
 
       <div className="stack" style={{ marginBottom: 16 }}>
         <ApiNotice loading={chats.loading} error={chats.error} reload={chats.reload} what="fans" />
+        {plans.error ? (
+          <ApiNotice error={plans.error} reload={plans.reload} what="plans" />
+        ) : null}
       </div>
 
       <Panel>
@@ -157,6 +186,7 @@ export default function Fans() {
           <thead>
             <tr>
               <th>Fan</th>
+              <th>Plan on Fanvue</th>
               <th className="num">Unread</th>
               <th>Latest message</th>
               <th>Last seen</th>
@@ -181,10 +211,20 @@ export default function Fans() {
                   <div className="table__cell">
                     <Avatar name={nameOf(chat)} size="sm" />
                     <div style={{ minWidth: 0 }}>
-                      <div className="table__name">{nameOf(chat)}</div>
+                      <div className="row" style={{ gap: 6 }}>
+                        <div className="table__name">{nameOf(chat)}</div>
+                        <Badge
+                          tone={tierOf(chat) === 'Elite' || tierOf(chat) === 'Diamond' ? 'gilt' : 'quiet'}
+                        >
+                          {tierOf(chat)}
+                        </Badge>
+                      </div>
                       <div className="table__sub">@{chat.user.handle}</div>
                     </div>
                   </div>
+                </td>
+                <td>
+                  <PlanCell plan={planFor(chat.user.uuid)} />
                 </td>
                 <td className="num">{chat.unreadMessagesCount > 0 ? chat.unreadMessagesCount : dash}</td>
                 <td>
@@ -233,7 +273,15 @@ export default function Fans() {
             {rows.length} of {list.length} fans
           </span>
           <span className="spacer" />
-          <span>{chats.loading ? 'Reading Fanvue' : 'Read from Fanvue'}</span>
+          <span>
+            {plans.loading
+              ? 'Reading plans from Fanvue'
+              : plans.error
+                ? 'Plans did not load'
+                : plans.partial
+                  ? 'Plans: first 200 subscribers'
+                  : 'Plans read from Fanvue'}
+          </span>
         </div>
       </Panel>
 
@@ -267,6 +315,29 @@ export default function Fans() {
         </div>
       ) : null}
 
+      <div style={{ marginTop: 16 }}>
+        <Panel
+          title="How the plan sets the reply"
+          hint="The plan comes from Fanvue. The reply level is this console's own rule."
+        >
+          <div className="stack stack--sm">
+            {LEVELS.map((row) => (
+              <div key={row.level} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <Badge tone={row.level === 'Full' ? 'gilt' : 'quiet'}>{row.level}</Badge>
+                <div>
+                  <div style={{ fontSize: 13 }}>{row.plan}</div>
+                  <div className="hint" style={{ margin: 0 }}>{row.reply}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="hint" style={{ marginTop: 10 }}>
+            A fan with no plan is not in the subscriber list Fanvue returned. The AI gives that fan a
+            short free answer.
+          </p>
+        </Panel>
+      </div>
+
       <Drawer
         open={!!selected}
         onClose={() => setOpenUuid(null)}
@@ -299,6 +370,11 @@ export default function Fans() {
                   <span className="section-title">@{selected.user.handle}</span>
                   {selected.online ? <Badge tone="live">Online now</Badge> : <Badge tone="quiet">Offline</Badge>}
                   {selected.user.isTopSpender ? <Badge tone="gilt">Top spender</Badge> : null}
+                  <Badge
+                    tone={tierOf(selected) === 'Elite' || tierOf(selected) === 'Diamond' ? 'gilt' : 'quiet'}
+                  >
+                    {tierOf(selected)}
+                  </Badge>
                   {selected.isMuted ? <Badge tone="quiet">Muted</Badge> : null}
                 </div>
                 <div className="meta">
@@ -311,19 +387,108 @@ export default function Fans() {
               </div>
             </div>
 
-            <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
-              <KV k="Account" v={nameOf(selected)} />
-              <KV k="Handle" v={`@${selected.user.handle}`} />
-              <KV k="Online" v={selected.online ? 'yes, online now' : 'no'} />
-              <KV k="Last seen" v={selected.lastSeenAt ? timeAgo(selected.lastSeenAt) : dash} />
-              <KV k="Unread" v={String(selected.unreadMessagesCount)} />
-              <KV k="Fan since" v={dayLabel(selected.createdAt) || dash} />
-              <KV k="Top spender" v={selected.user.isTopSpender ? 'yes' : 'no'} />
-              <KV
-                k="Lists"
-                v={selected.customLists?.length ? selected.customLists.map((l) => l.name).join(', ') : dash}
-              />
-            </div>
+            <Panel
+              title="What Fanvue returns"
+              hint="These facts come from the chat Fanvue returned for this account."
+            >
+              <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
+                <KV k="Account" v={nameOf(selected)} />
+                <KV k="Handle" v={`@${selected.user.handle}`} />
+                <KV k="User ID" v={selected.user.uuid} />
+                <KV k="Rankd tier" v={tierOf(selected)} />
+                <KV k="Plan on Fanvue" v={selectedPlan ? selectedPlan.type : dash} />
+                <KV k="Plan details" v={selectedPlan?.detail ?? dash} />
+                <KV k="AI reply level" v={selectedPlan ? selectedPlan.level : dash} />
+                <KV k="Online" v={selected.online ? 'yes, online now' : 'no'} />
+                <KV k="Last seen" v={selected.lastSeenAt ? timeAgo(selected.lastSeenAt) : dash} />
+                <KV k="Unread" v={String(selected.unreadMessagesCount)} />
+                <KV k="Fan since" v={dayLabel(selected.createdAt) || dash} />
+                <KV k="Top spender" v={selected.user.isTopSpender ? 'yes' : 'no'} />
+                <KV
+                  k="Lists"
+                  v={selected.customLists?.length ? selected.customLists.map((l) => l.name).join(', ') : dash}
+                />
+              </div>
+              <p className="hint" style={{ marginTop: 10 }}>
+                The plan sets the AI reply level for this fan. {selectedPlan?.why}
+              </p>
+              <p className="hint" style={{ marginTop: 6 }}>
+                Spend, stage and notes are not shown, because Fanvue does not give them to this app.
+              </p>
+            </Panel>
+
+            <Panel title="AI notes for this fan" hint="Saved in this browser for this chat only.">
+              <Field label="Steering" hint="Short, concrete words work best. Sending is not wired yet.">
+                <textarea
+                  className="textarea"
+                  value={steer}
+                  onChange={(e) => setSteer(e.target.value)}
+                  placeholder="For example: short answers, no pet names."
+                />
+              </Field>
+              <div className="row" style={{ marginTop: 8, gap: 8 }}>
+                <Btn
+                  size="sm"
+                  onClick={() =>
+                    ai.setChat(
+                      selected.user.uuid,
+                      { steer: steer.trim() },
+                      `Steering text saved for @${selected.user.handle}.`,
+                    )
+                  }
+                >
+                  Save note
+                </Btn>
+                <span className="meta">The AI does not write yet.</span>
+              </div>
+              <hr className="rule" />
+              <div className="row row--between" style={{ padding: '5px 0' }}>
+                <span style={{ fontSize: 13 }}>Auto reply</span>
+                <Switch
+                  checked={ai.chat(selected.user.uuid).auto ?? true}
+                  onChange={(v) =>
+                    ai.setChat(
+                      selected.user.uuid,
+                      { auto: v },
+                      `Auto reply for @${selected.user.handle}: ${v ? 'on' : 'off'}.`,
+                    )
+                  }
+                />
+              </div>
+              <div className="row row--between" style={{ padding: '5px 0' }}>
+                <span style={{ fontSize: 13 }}>Approve replies first</span>
+                <Switch
+                  checked={needsApproval(ai.settings, ai.chat(selected.user.uuid), selected.user.isTopSpender)}
+                  onChange={(v) =>
+                    ai.setChat(
+                      selected.user.uuid,
+                      { approval: v },
+                      `Approval for @${selected.user.handle}: ${v ? 'on' : 'off'}.`,
+                    )
+                  }
+                />
+              </div>
+              <div className="row row--between" style={{ padding: '5px 0' }}>
+                <span style={{ fontSize: 13 }}>In-chat PPV</span>
+                <Switch
+                  checked={ai.chat(selected.user.uuid).ppv ?? true}
+                  onChange={(v) =>
+                    ai.setChat(
+                      selected.user.uuid,
+                      { ppv: v },
+                      `In-chat PPV for @${selected.user.handle}: ${v ? 'on' : 'off'}.`,
+                    )
+                  }
+                />
+              </div>
+              <p className="hint" style={{ marginTop: 10 }}>
+                {ai.settings.approval === 'all'
+                  ? 'Every reply waits for you, unless you switch it off for this chat.'
+                  : ai.settings.approval === 'vip'
+                    ? 'Replies to top fans wait for you.'
+                    : 'Replies go out without a review.'}
+              </p>
+            </Panel>
 
             <div className="stack stack--sm">
               <span className="label">Latest message</span>
@@ -336,10 +501,6 @@ export default function Fans() {
               </span>
             </div>
 
-            <p className="hint">
-              These facts come from the chat Fanvue returned for this account. Spend, stage and notes are not
-              shown, because Fanvue does not give them to this app.
-            </p>
           </div>
         ) : null}
       </Drawer>

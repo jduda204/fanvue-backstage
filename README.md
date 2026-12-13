@@ -42,6 +42,7 @@ missing). Enable the scopes the app asks for, then open **Settings → Connect F
 | Vault | Live media and folders |
 | Storefront | Live posts with a price |
 | Settings | Live OAuth status, account name and the stored data file |
+| Links | This app's own link page, with a click count for each link; Fanvue tracking links (read only, needs `read:tracking_links`) |
 | Overview, Posting, Campaigns, Offers, Persona, Analytics, Playground | Sample data from `src/data.ts`; the top bar says "Sample figures" |
 | Coverage | The v1 feature sheet |
 
@@ -50,6 +51,25 @@ connection. No screen uses a sample account name.
 
 Sending is not wired on purpose. No click in this console can put words into a real
 creator's chats, change a price or publish a post.
+
+## The link system
+
+**Links** holds one page for the creator: a title, one line, and up to 25 links.
+The server serves it at `/l/<address>` on this machine and counts each tap:
+
+- `GET /l/<address>` shows the page and counts one visit.
+- `GET /l/<address>/<id>` counts one tap and sends the fan to the link's address.
+- The page, the links and the counts are saved in `.backstage-settings.json`.
+- Fanvue's own tracking links show next to it. They need the `read:tracking_links`
+  scope, and this console never creates or deletes one.
+
+The page lives on this machine only. To share it with fans, the app must run on a
+public address.
+
+The server answers data requests only when they are addressed to `127.0.0.1` or
+`localhost`. A tunnel that forwards a public host name reaches the link page
+(`/l/...`) and nothing else. A tunnel set to rewrite the host name to `localhost`
+removes that guard, so leave host rewriting off. There is no password on this app.
 
 ## Keep the connection
 
@@ -72,4 +92,5 @@ npm run dev      # app on http://127.0.0.1:5183
 npm run api      # API on http://127.0.0.1:5184
 npm run dev:all  # both
 npm run build    # typecheck and build
+npm test         # server tests against a stand-in for Fanvue; no network
 ```

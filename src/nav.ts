@@ -8,12 +8,19 @@ export const routeKeys = [
   'vault',
   'storefront',
   'campaigns',
+  'links',
   'sales',
   'playground',
   'persona',
   'analytics',
   'settings',
   'coverage',
+  'yourai',
+  'approvals',
+  'rankd',
+  'planner',
+  'studio',
+  'plan',
 ] as const
 
 export type RouteKey = (typeof routeKeys)[number]

@@ -533,6 +533,106 @@ button {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* Seven day columns for the Life Planner week view. */
+.week {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.week__col {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  background: var(--ink-800);
+}
+
+.week__col.is-today {
+  border-color: var(--gilt);
+  background: var(--gilt-wash);
+}
+
+.week__day {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0 0 7px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.week__day:hover {
+  color: var(--text);
+}
+
+.week__today {
+  font-size: 10px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--gilt);
+}
+
+.week__count {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.week__scene {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  background: var(--ink-750);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.week__scene:hover {
+  border-color: var(--text-faint);
+}
+
+.week__time {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.week__title {
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.week__place {
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+
+.week__none {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+@media (max-width: 1240px) {
+  .week {
+    grid-template-columns: repeat(7, 118px);
+  }
+}
+
 .split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 350px;
@@ -1926,6 +2026,7 @@ button {
 
 .alert {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 11px 13px;
   border-radius: 8px;

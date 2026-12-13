@@ -13,8 +13,20 @@
      GET  /api/media            live vault media, with thumbnails
      GET  /api/vault/folders    vault folder names
      GET  /api/posts            posts, priced and free
+     GET  /api/accounts         every connected account, seat 1 first
+     POST /api/accounts/active  switch the seat every screen reads
+     POST /api/accounts/remove  drop one account and its saved copy
      GET  /api/store            what the app saved from this account
      DELETE /api/store          drop the saved copy
+     POST /api/store/location   pick the folder that holds the data file
+     POST /api/sync             copy the account into the file now
+     POST /api/sync/settings    timed sync on or off, and the minutes
+     GET  /api/links            the link page: address, links and clicks
+     POST /api/links            save the page name, bio and address
+     POST /api/links/items      save the list of links
+     GET  /api/tracking-links   Fanvue tracking links, read only
+     GET  /l/:slug              the public link page
+     GET  /l/:slug/:id          count a click, then send the fan on
 
    The data routes read only. Sending messages is not wired: a click in this
    console must not put words into a real creator's chats.
@@ -26,7 +38,7 @@
 
 import { createServer } from 'node:http'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -73,15 +85,34 @@ const SCOPES = (
 
 const configured = Boolean(CLIENT_ID && CLIENT_SECRET)
 
+/* A call to Fanvue that never answers must not hold a screen or a sync. */
+const FANVUE_TIMEOUT_MS = 30_000
+
+/* The names this server answers to. It binds to this machine only, but a web
+   page can point its own domain name at 127.0.0.1, and a tunnel can forward
+   the public internet here. Neither sends one of these names as the Host, so
+   neither reaches the data. Only the public link page stays open to them. */
+const APP_URL = new URL(APP_ORIGIN)
+const LOCAL_HOSTS = new Set(
+  [APP_URL.host, APP_URL.port, String(PORT)].flatMap((entry) => {
+    if (entry === APP_URL.host) return [entry]
+    return entry ? [`127.0.0.1:${entry}`, `localhost:${entry}`] : []
+  }),
+)
+
 /* state -> { verifier, at }. Kept for 10 minutes, in memory only. */
 const pending = new Map()
 
-/* The one connected account for this install. `generation` goes up on every
-   connect and disconnect, so a slow refresh cannot bring back a session the
-   user has already dropped. */
-let session = null
-let generation = 0
-let refreshing = null
+/* Every connected account, keyed by its handle. `activeKey` is the seat the
+   console reads: every screen and the data file follow it. A seat is one
+   object for as long as it is connected, so a slow call can tell whether the
+   account it started for is still here. */
+const sessions = new Map()
+let activeKey = null
+let primaryKey = null /* seat 1: the account that connected first */
+let session = null /* the active seat, under the name the rest of this file uses */
+/* seat -> its token refresh in flight */
+const refreshing = new Map()
 
 /* The last thing that went wrong, in words the Settings screen can show. */
 let lastError = null
@@ -90,35 +121,249 @@ let lastError = null
    and removed on disconnect. */
 const SESSION_FILE = join(ROOT, '.fanvue-session.json')
 
+/* The app's own settings: the data folder picked in Settings, and the sync
+   timer. Gitignored, and not copied by the installer. */
+const SETTINGS_FILE = join(ROOT, '.backstage-settings.json')
+const DATA_NAME = '.backstage-data.json'
+let settings = loadSettings()
+
+/* The link page: one page that holds every link the creator shares. Clicks
+   are counted here, not on Fanvue. */
+function emptyLinks() {
+  return { slug: '', title: '', bio: '', views: 0, clicks: {}, items: [] }
+}
+
+function sanitizeSlug(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+}
+
+/* Write beside the file, then swap. A crash or a full disk part way through
+   leaves the old file whole. */
+function writeJson(file, value) {
+  const text = JSON.stringify(value, null, 2)
+  const temp = `${file}.tmp`
+  try {
+    writeFileSync(temp, text, { mode: 0o600 })
+    renameSync(temp, file)
+  } catch {
+    /* Windows can refuse the swap while a scanner holds the file open. */
+    rmSync(temp, { force: true })
+    writeFileSync(file, text, { mode: 0o600 })
+  }
+}
+
+/* A file that is there but cannot be read is set aside, never written over. */
+function setAside(file) {
+  if (!existsSync(file)) return
+  const kept = `${file}.unreadable-${Date.now()}`
+  try {
+    renameSync(file, kept)
+    console.log(`Could not read ${file}. It is kept as ${kept}.`)
+  } catch (error) {
+    console.log(`Could not set ${file} aside:`, String(error?.message || error))
+  }
+}
+
+function loadSettings() {
+  const base = { dataDir: null, sync: { auto: false, minutes: 30 }, links: emptyLinks() }
+  try {
+    const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
+    const links = saved?.links ?? {}
+    return {
+      dataDir: typeof saved?.dataDir === 'string' && saved.dataDir.trim() ? saved.dataDir : null,
+      sync: {
+        auto: Boolean(saved?.sync?.auto),
+        minutes: Number(saved?.sync?.minutes) > 0 ? Math.min(1440, Number(saved.sync.minutes)) : 30,
+      },
+      links: {
+        slug: sanitizeSlug(links.slug),
+        title: typeof links.title === 'string' ? links.title.slice(0, 80) : '',
+        bio: typeof links.bio === 'string' ? links.bio.slice(0, 300) : '',
+        views: Number(links.views) >= 0 ? Number(links.views) : 0,
+        clicks: links.clicks && typeof links.clicks === 'object' ? links.clicks : {},
+        items: Array.isArray(links.items)
+          ? links.items
+              .filter((item) => item && typeof item.url === 'string')
+              .slice(0, 25)
+              .map((item) => ({
+                id: String(item.id ?? ''),
+                label: String(item.label ?? '').slice(0, 80),
+                url: String(item.url),
+                on: item.on !== false,
+                clicks: Number(item.clicks) || 0,
+                lastClickAt: item.lastClickAt ?? null,
+              }))
+          : [],
+      },
+    }
+  } catch {
+    setAside(SETTINGS_FILE)
+    return base
+  }
+}
+
+function saveSettings() {
+  try {
+    writeJson(SETTINGS_FILE, settings)
+  } catch (error) {
+    console.log('Could not save settings:', String(error?.message || error))
+  }
+}
+
+/* ---------- the link page ---------- */
+
+/* The address of the page: the one the creator typed, or the handle. */
+function linkSlug() {
+  return settings.links.slug || sanitizeSlug(session?.profile?.handle ?? '')
+}
+
+function linkUrl() {
+  const slug = linkSlug()
+  return slug ? `${APP_ORIGIN}/l/${slug}` : null
+}
+
+/* Clicks for the last seven days, oldest first. */
+function linkDays() {
+  const out = []
+  for (let back = 6; back >= 0; back -= 1) {
+    const at = new Date()
+    at.setDate(at.getDate() - back)
+    const day = at.toISOString().slice(0, 10)
+    out.push({ day, clicks: Number(settings.links.clicks[day]) || 0 })
+  }
+  return out
+}
+
+function linksBody() {
+  const items = settings.links.items
+  return {
+    page: {
+      slug: linkSlug(),
+      handle: session?.profile?.handle ?? null,
+      title: settings.links.title || session?.profile?.name || '',
+      bio: settings.links.bio,
+      url: linkUrl(),
+    },
+    items,
+    views: settings.links.views,
+    days: linkDays(),
+    clicks: items.reduce((n, item) => n + item.clicks, 0),
+  }
+}
+
+function countClick(itemId) {
+  const day = new Date().toISOString().slice(0, 10)
+  settings.links.clicks[day] = (Number(settings.links.clicks[day]) || 0) + 1
+  /* Keep the daily counts for a year, so the file stays small. */
+  const days = Object.keys(settings.links.clicks).sort()
+  for (const old of days.slice(0, Math.max(0, days.length - 370))) delete settings.links.clicks[old]
+
+  const item = settings.links.items.find((entry) => entry.id === itemId)
+  if (item) {
+    item.clicks += 1
+    item.lastClickAt = new Date().toISOString()
+  }
+  saveSettings()
+}
+
+function escapeHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (c) =>
+    c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;',
+  )
+}
+
+function linkPageHtml() {
+  const slug = linkSlug()
+  const title = settings.links.title || session?.profile?.name || 'Links'
+  const items = settings.links.items.filter((item) => item.on)
+  const rows = items.length
+    ? items
+        .map(
+          (item) =>
+            `<a class="link" href="/l/${escapeHtml(slug)}/${escapeHtml(item.id)}">${escapeHtml(item.label || item.url)}</a>`,
+        )
+        .join('\n')
+    : '<p class="none">No link is on this page yet.</p>'
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${escapeHtml(title)}</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 32px 18px;
+    background: radial-gradient(120% 90% at 50% 0%, #2a1f26 0%, #141013 55%, #0d0b0d 100%);
+    color: #f4eef0; font: 16px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; }
+  main { width: 100%; max-width: 420px; }
+  .card { background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.09); border-radius: 18px; padding: 26px 20px; }
+  h1 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.01em; }
+  .bio { margin: 0 0 22px; color: #c9bcc2; font-size: 14px; white-space: pre-wrap; }
+  .link { display: block; padding: 13px 16px; margin-bottom: 10px; border-radius: 12px; text-decoration: none;
+    color: #1b1116; background: linear-gradient(180deg, #f6dfe6, #ecc9d5); font-weight: 600;
+    border: 1px solid rgba(0,0,0,.08); transition: transform .12s ease, filter .12s ease; }
+  .link:hover { transform: translateY(-1px); filter: brightness(1.04); }
+  .none { color: #9a8e94; font-size: 14px; }
+  footer { margin-top: 18px; text-align: center; color: #7e7177; font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; }
+</style></head>
+<body><main><div class="card">
+<h1>${escapeHtml(title)}</h1>
+${settings.links.bio ? `<p class="bio">${escapeHtml(settings.links.bio)}</p>` : ''}
+${rows}
+</div><footer>Backstage link page</footer></main></body></html>`
+}
+
+/* The folder picked in Settings, or the app folder until one is picked. One
+   folder holds the data of every account this install has. */
+function dataFile() {
+  return settings.dataDir ? join(settings.dataDir, DATA_NAME) : join(ROOT, DATA_NAME)
+}
+
 /* Everything the app reads from Fanvue is also written to this file, with the
    name and handle of the account it came from. The file is gitignored and an
    installer copy starts without it, so a fresh distribution has no data. */
-const DATA_FILE = join(ROOT, '.backstage-data.json')
-const DATA_NAME = '.backstage-data.json'
 let collected = loadCollected()
+
+/* What the last sync did, for the Settings screen. */
+const syncState = { syncing: false, lastSync: null, lastError: null, counts: null }
 
 function loadCollected() {
   try {
-    const saved = JSON.parse(readFileSync(DATA_FILE, 'utf8'))
+    const saved = JSON.parse(readFileSync(dataFile(), 'utf8'))
     if (saved?.accounts && typeof saved.accounts === 'object') return saved
   } catch {
     /* no file yet: a fresh install starts empty */
+    setAside(dataFile())
   }
   return { accounts: {} }
 }
 
 function saveCollected() {
   try {
-    writeFileSync(DATA_FILE, JSON.stringify(collected, null, 2), { mode: 0o600 })
+    writeJson(dataFile(), collected)
+    return true
   } catch (error) {
     console.log('Could not save collected data:', String(error?.message || error))
+    return false
   }
 }
 
-function clearCollected() {
-  collected = { accounts: {} }
+/* One account, or all of them. The file goes when no account is left. */
+function clearCollected(key = null) {
+  if (key) {
+    delete collected.accounts[key]
+    if (Object.keys(collected.accounts).length) {
+      saveCollected()
+      return
+    }
+  } else {
+    collected = { accounts: {} }
+  }
   try {
-    rmSync(DATA_FILE, { force: true })
+    rmSync(dataFile(), { force: true })
   } catch {
     /* nothing saved, nothing to remove */
   }
@@ -127,18 +372,24 @@ function clearCollected() {
 /* The account key is the handle Fanvue returned for this connection. Without
    a handle there is no account to file the data under, so nothing is kept. */
 function accountKey() {
-  const handle = session?.profile?.handle
-  return handle ? handle.toLowerCase() : null
+  return accountKeyOf(session)
 }
 
-function collect(kind, payload, chatUuid) {
-  const key = accountKey()
+function accountKeyOf(seat) {
+  const profile = seat?.profile
+  return profile?.handle ? profile.handle.toLowerCase() : profile?.uuid ?? null
+}
+
+function collect(seat, kind, payload, chatUuid) {
+  /* An account removed while its read was on the way leaves nothing behind. */
+  if (!isConnected(seat)) return
+  const key = accountKeyOf(seat)
   if (!key) return
   const entry = collected.accounts[key] ?? { messages: {} }
   entry.account = {
-    name: session.profile?.name ?? null,
-    handle: session.profile?.handle ?? null,
-    uuid: session.profile?.uuid ?? null,
+    name: seat.profile?.name ?? null,
+    handle: seat.profile?.handle ?? null,
+    uuid: seat.profile?.uuid ?? null,
   }
   entry.updatedAt = new Date().toISOString()
   if (chatUuid) {
@@ -151,18 +402,38 @@ function collect(kind, payload, chatUuid) {
   saveCollected()
 }
 
+/* A search, a filter or a later page holds only part of a list. Storing it
+   would replace the saved list with that part. */
+const PARTIAL_READ = [
+  'cursor',
+  'filter',
+  'search',
+  'name',
+  'mediaType',
+  'folderName',
+  'usage',
+  'startDate',
+  'endDate',
+  'sentBefore',
+  'receivedBefore',
+]
+
 /* One rule for every read route: keep the answer under the account it came
    from. Unknown routes are not stored. */
-function collectRead(path, body) {
-  const messages = path.match(/^\/v1\/chats\/([^/?]+)\/messages/)
+function collectRead(seat, path, body) {
+  const url = new URL(path, API)
+  if (PARTIAL_READ.some((key) => url.searchParams.has(key))) return
+  const route = url.pathname
+  const messages = route.match(/^\/v1\/chats\/([^/]+)\/messages$/)
   if (messages) {
-    collect('messages', body, decodeURIComponent(messages[1]))
+    collect(seat, 'messages', body, decodeURIComponent(messages[1]))
     return
   }
-  if (path.startsWith('/v1/chats')) return collect('chats', body)
-  if (path.startsWith('/v1/media')) return collect('media', body)
-  if (path.startsWith('/v1/vault/folders')) return collect('folders', body)
-  if (path.startsWith('/v1/posts')) return collect('posts', body)
+  if (route === '/v1/chats') return collect(seat, 'chats', body)
+  if (route === '/v1/media') return collect(seat, 'media', body)
+  if (route === '/v1/vault/folders') return collect(seat, 'folders', body)
+  if (route === '/v1/posts') return collect(seat, 'posts', body)
+  if (route === '/v1/subscribers') return collect(seat, 'subscribers', body)
 }
 
 function storeSummary() {
@@ -172,6 +443,7 @@ function storeSummary() {
     media: entry.media?.data?.length ?? 0,
     posts: entry.posts?.data?.length ?? 0,
     folders: Array.isArray(entry.folders?.data) ? entry.folders.data.length : 0,
+    subscribers: entry.subscribers?.data?.length ?? 0,
   })
   const accounts = Object.values(collected.accounts).map((entry) => ({
     name: entry.account?.name ?? null,
@@ -182,12 +454,172 @@ function storeSummary() {
   const key = accountKey()
   const current = key ? accounts.find((a) => a.handle?.toLowerCase() === key) ?? null : null
   return {
-    file: DATA_NAME,
-    exists: existsSync(DATA_FILE),
+    file: dataFile(),
+    exists: existsSync(dataFile()),
     connectedAccount: session?.profile ?? null,
+    location: {
+      file: dataFile(),
+      name: DATA_NAME,
+      dir: settings.dataDir,
+      defaultFile: join(ROOT, DATA_NAME),
+    },
+    sync: {
+      syncing: syncState.syncing,
+      lastSync: syncState.lastSync,
+      lastError: syncState.lastError,
+      counts: syncState.counts,
+      auto: settings.sync.auto,
+      minutes: settings.sync.minutes,
+    },
     current,
     accounts,
   }
+}
+
+/* The reads a sync copies. Small pages: a sync must not stall the console. */
+const SYNC_READS = [
+  {
+    path: '/v1/chats?size=50',
+    kind: 'chats',
+    scope: 'read:chat',
+    count: (body) => body?.data?.length ?? 0,
+  },
+  {
+    path: '/v1/media?size=50',
+    kind: 'media',
+    scope: 'read:media',
+    count: (body) => body?.data?.length ?? 0,
+  },
+  {
+    path: '/v1/vault/folders',
+    kind: 'folders',
+    scope: 'read:media',
+    count: (body) => (Array.isArray(body?.data) ? body.data.length : 0),
+  },
+  {
+    path: '/v1/posts?size=50',
+    kind: 'posts',
+    scope: 'read:post',
+    count: (body) => body?.data?.length ?? 0,
+  },
+  /* The plan each fan holds. It sets the level of AI reply a fan gets. */
+  {
+    path: '/v1/subscribers?size=50',
+    kind: 'subscribers',
+    scope: 'read:fan',
+    count: (body) => body?.data?.length ?? 0,
+  },
+]
+
+/* Copy the active account into the data file. A failed read keeps its
+   sentence, and the rest of the sync still runs. */
+async function runSync() {
+  const seat = session
+  if (!seat) return { ok: false, message: 'Connect Fanvue first. Nothing was read.' }
+  if (syncState.syncing) return { ok: false, message: 'A sync is running now. Wait for it to finish.' }
+
+  syncState.syncing = true
+  const counts = { chats: 0, messages: 0, media: 0, posts: 0, folders: 0, subscribers: 0 }
+  let failure = null
+
+  try {
+    for (const read of SYNC_READS) {
+      const { status, body } = await apiGet(read.path, seat)
+      if (status !== 200) {
+        failure = failure ?? readableApiError(status, body, read.scope).message
+        continue
+      }
+      collect(seat, read.kind, body)
+      counts[read.kind] = read.count(body)
+    }
+
+    /* The newest words of the newest chats, so the copy shows what a fan said. */
+    const entry = collected.accounts[accountKeyOf(seat)]
+    const chats = entry?.chats?.data ?? []
+    for (const chat of chats.slice(0, 8)) {
+      /* The chat id is the fan's uuid on the chat list; the same one the
+         Fans screen opens a message list with. */
+      const chatId = chat?.uuid ?? chat?.user?.uuid
+      if (!chatId) continue
+      const { status, body } = await apiGet(
+        `/v1/chats/${encodeURIComponent(chatId)}/messages?limit=20&markAsRead=false`,
+        seat,
+      )
+      if (status !== 200) {
+        failure = failure ?? readableApiError(status, body, 'read:chat').message
+        continue
+      }
+      collect(seat, 'messages', body, chatId)
+      counts.messages += 1
+    }
+  } catch (error) {
+    failure =
+      error?.message === 'not_connected'
+        ? 'The account was disconnected while the sync ran.'
+        : String(error?.message || error)
+  } finally {
+    syncState.syncing = false
+  }
+
+  syncState.lastSync = new Date().toISOString()
+  syncState.lastError = failure
+  syncState.counts = counts
+  return {
+    ok: !failure,
+    message: failure ?? 'Sync finished. The data file is up to date.',
+    counts,
+    lastSync: syncState.lastSync,
+    error: failure,
+  }
+}
+
+/* A folder for the data file. Empty means the app folder. */
+function chooseDataDir(input) {
+  const text = String(input ?? '').trim()
+  if (!text) return { dir: null }
+  const full = resolve(text)
+  try {
+    if (!statSync(full).isDirectory()) return { error: 'That path is a file. Pick a folder.' }
+  } catch {
+    return { error: 'That folder does not exist. Make it first, then save the path.' }
+  }
+  return { dir: full }
+}
+
+/* True when two paths name one file, so a move can never delete its target.
+   Windows paths differ in case and can reach one folder by two names. */
+function sameFile(a, b) {
+  const real = (file) => {
+    try {
+      const path = realpathSync.native(file)
+      return process.platform === 'win32' ? path.toLowerCase() : path
+    } catch {
+      return file
+    }
+  }
+  return real(a) === real(b)
+}
+
+/* Move the data file to the picked folder. The old copy holds private fan
+   messages, so it goes once the new one is written. */
+function applyDataDir(dir) {
+  const before = dataFile()
+  settings.dataDir = dir
+  saveSettings()
+  /* Data already in the picked folder stays: only accounts this run has not
+     seen are read in. */
+  try {
+    const other = JSON.parse(readFileSync(dataFile(), 'utf8'))
+    for (const [key, entry] of Object.entries(other?.accounts ?? {})) {
+      if (!collected.accounts[key]) collected.accounts[key] = entry
+    }
+  } catch {
+    /* nothing there yet, or a file that cannot be read */
+    setAside(dataFile())
+  }
+  if (!Object.keys(collected.accounts).length) return
+  if (!saveCollected()) return
+  if (!sameFile(before, dataFile())) rmSync(before, { force: true })
 }
 
 const base64url = (buf) =>
@@ -195,6 +627,26 @@ const base64url = (buf) =>
 
 function basicAuth() {
   return `Basic ${Buffer.from(`${CLIENT_ID}:${CLIENT_SECRET}`).toString('base64')}`
+}
+
+function readBody(req) {
+  return new Promise((done) => {
+    let text = ''
+    req.on('data', (chunk) => {
+      text += chunk
+      if (text.length > 100_000) req.destroy()
+    })
+    /* A destroyed request never ends. This keeps the promise from hanging. */
+    req.on('close', () => done({}))
+    req.on('end', () => {
+      try {
+        done(text ? JSON.parse(text) : {})
+      } catch {
+        done({}) /* a body this server cannot read changes nothing */
+      }
+    })
+    req.on('error', () => done({}))
+  })
 }
 
 function json(res, status, body) {
@@ -241,6 +693,7 @@ const CLEAR_COOKIE = 'bs_oauth=; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age
 async function tokenRequest(body) {
   const res = await fetch(`${AUTH}/oauth2/token`, {
     method: 'POST',
+    signal: AbortSignal.timeout(FANVUE_TIMEOUT_MS),
     headers: {
       'content-type': 'application/x-www-form-urlencoded',
       authorization: basicAuth(),
@@ -251,38 +704,58 @@ async function tokenRequest(body) {
   return { ok: res.ok, status: res.status, data }
 }
 
-function storeTokens(data, previous = null) {
-  session = {
+function buildSession(data, previous = null) {
+  const base = previous ?? {}
+  return {
     access: data.access_token,
-    refresh: data.refresh_token ?? previous?.refresh ?? null,
+    refresh: data.refresh_token ?? base.refresh ?? null,
     expiresAt: Date.now() + (Number(data.expires_in) || 3600) * 1000,
     /* A refresh answer may leave the scope out. Keep what we were granted. */
-    scope: typeof data.scope === 'string' && data.scope ? data.scope : (previous?.scope ?? ''),
-    profile: previous?.profile ?? null,
+    scope: typeof data.scope === 'string' && data.scope ? data.scope : (base.scope ?? ''),
+    profile: base.profile ?? null,
+    addedAt: base.addedAt ?? Date.now(),
   }
+}
+
+/* A new sign-in becomes a seat of its own, and the console points at it. The
+   first seat ever connected stays seat 1. */
+function adoptSession(added) {
+  const key = accountKeyOf(added)
+  if (!key) return null
+  added.key = key
+  sessions.set(key, added)
+  if (!primaryKey) primaryKey = key
+  useAccount(key)
   saveSession()
+  return key
+}
+
+/* Still the same seat that is connected under this name? */
+function isConnected(seat) {
+  return Boolean(seat) && sessions.get(seat.key) === seat
 }
 
 /* A saved session is useless without a refresh token: an access token on its
    own dies in an hour. */
 function saveSession() {
-  if (!session?.refresh) return
+  const accounts = {}
+  for (const [key, seat] of sessions) {
+    if (!seat?.refresh) continue
+    accounts[key] = {
+      access: seat.access,
+      refresh: seat.refresh,
+      expiresAt: seat.expiresAt,
+      scope: seat.scope,
+      profile: seat.profile,
+      addedAt: seat.addedAt ?? Date.now(),
+    }
+  }
+  if (!Object.keys(accounts).length) {
+    clearSessionFile()
+    return
+  }
   try {
-    writeFileSync(
-      SESSION_FILE,
-      JSON.stringify(
-        {
-          access: session.access,
-          refresh: session.refresh,
-          expiresAt: session.expiresAt,
-          scope: session.scope,
-          profile: session.profile,
-        },
-        null,
-        2,
-      ),
-      { mode: 0o600 },
-    )
+    writeJson(SESSION_FILE, { version: 2, active: activeKey, primary: primaryKey, accounts })
   } catch (error) {
     console.log('Could not save the session:', String(error?.message || error))
   }
@@ -297,99 +770,190 @@ function clearSessionFile() {
 }
 
 function loadSession() {
+  let saved = null
   try {
-    const saved = JSON.parse(readFileSync(SESSION_FILE, 'utf8'))
-    if (!saved?.refresh) return null
-    return {
-      access: saved.access ?? null,
-      refresh: saved.refresh,
-      expiresAt: Number(saved.expiresAt) || 0,
-      scope: typeof saved.scope === 'string' ? saved.scope : '',
-      profile: saved.profile ?? null,
-    }
+    saved = JSON.parse(readFileSync(SESSION_FILE, 'utf8'))
   } catch {
+    setAside(SESSION_FILE)
     return null
   }
-}
 
-function dropSession(message) {
-  lastError = message
-  session = null
-  generation += 1
-  clearSessionFile()
-}
+  /* Version 1 of this file held one account at the top level. */
+  const stored =
+    saved?.accounts && typeof saved.accounts === 'object'
+      ? saved.accounts
+      : saved?.refresh
+        ? { [saved.profile?.handle?.toLowerCase() ?? 'account']: saved }
+        : {}
 
-/* One refresh at a time: a second worker with the same refresh token breaks
-   the chain, and Fanvue then drops every token from this authorisation. */
-async function refreshTokens() {
-  if (!session?.refresh) throw new Error('not_connected')
-  if (refreshing) return refreshing
-
-  const startedAt = generation
-  const current = session
-  refreshing = (async () => {
-    const { ok, data } = await tokenRequest({
-      grant_type: 'refresh_token',
-      refresh_token: current.refresh,
+  for (const [key, seat] of Object.entries(stored)) {
+    if (!seat?.refresh) continue
+    sessions.set(key, {
+      key,
+      access: seat.access ?? null,
+      refresh: seat.refresh,
+      expiresAt: Number(seat.expiresAt) || 0,
+      scope: typeof seat.scope === 'string' ? seat.scope : '',
+      profile: seat.profile ?? null,
+      addedAt: Number(seat.addedAt) || Date.now(),
     })
-    if (startedAt !== generation) throw new Error('not_connected')
-
-    if (!ok) {
-      if (data.error === 'invalid_grant') {
-        dropSession('The Fanvue session ended. Connect again.')
-      } else {
-        lastError = data.error_description || data.error || 'Fanvue did not refresh the token.'
-      }
-      throw new Error(lastError)
-    }
-
-    storeTokens(data, current)
-    lastError = null
-    return session
-  })()
-
-  try {
-    return await refreshing
-  } finally {
-    refreshing = null
   }
+  if (!sessions.size) return null
+
+  primaryKey = saved?.primary && sessions.has(saved.primary) ? saved.primary : sessions.keys().next().value
+  useAccount(saved?.active && sessions.has(saved.active) ? saved.active : primaryKey)
+  return session
 }
 
-async function ensureAccessToken() {
-  if (!session) throw new Error('not_connected')
-
-  if (session.expiresAt - Date.now() < 5 * 60_000) {
-    /* Without offline access there is no refresh token. Use the token until
-       it truly expires, then ask for a new sign-in. */
-    if (!session.refresh) {
-      if (Date.now() >= session.expiresAt) {
-        dropSession('The Fanvue session ended. Connect again.')
-        throw new Error('not_connected')
-      }
-      return session.access
-    }
-    await refreshTokens()
-  }
-  return session.access
+/* The seat the screens read. */
+function useAccount(key) {
+  activeKey = key ?? null
+  session = key ? sessions.get(key) ?? null : null
 }
 
-function apiRequest(path, token) {
-  return fetch(`${API}${path}`, {
-    headers: { authorization: `Bearer ${token}`, 'X-Fanvue-API-Version': API_VERSION },
+function sessionEntries() {
+  return [...sessions.entries()].sort((a, b) => {
+    if (a[0] === primaryKey) return -1
+    if (b[0] === primaryKey) return 1
+    return (a[1].addedAt ?? 0) - (b[1].addedAt ?? 0)
   })
 }
 
-async function apiGet(path) {
-  let res = await apiRequest(path, await ensureAccessToken())
+function accountsBody() {
+  return {
+    accounts: sessionEntries().map(([key, seat]) => ({
+      key,
+      uuid: seat.profile?.uuid ?? null,
+      name: seat.profile?.name ?? null,
+      handle: seat.profile?.handle ?? null,
+      addedAt: seat.addedAt ? new Date(seat.addedAt).toISOString() : null,
+      expiresInSeconds: Math.max(0, Math.round((seat.expiresAt - Date.now()) / 1000)),
+      scopes: seat.scope ? seat.scope.split(/\s+/).filter(Boolean) : [],
+      active: key === activeKey,
+      primary: key === primaryKey,
+    })),
+    activeKey,
+    primaryKey,
+    count: sessions.size,
+  }
+}
 
-  if (res.status === 401 && session?.refresh) {
-    await refreshTokens()
-    if (!session) throw new Error('not_connected')
-    res = await apiRequest(path, session.access)
+/* Drop one seat. If it was in use, another takes its place, or none. */
+function dropSeat(key) {
+  sessions.delete(key)
+  if (primaryKey === key) primaryKey = sessions.keys().next().value ?? null
+  useAccount(sessions.has(activeKey) ? activeKey : primaryKey)
+  saveSession()
+}
+
+/* The seat's sign-in is over. */
+function endSeat(seat) {
+  if (!isConnected(seat)) return
+  lastError = seat.profile?.handle
+    ? `The Fanvue session for @${seat.profile.handle} ended. Connect again.`
+    : 'The Fanvue session ended. Connect again.'
+  dropSeat(seat.key)
+}
+
+/* One refresh at a time for each seat: a second worker with the same refresh
+   token breaks the chain, and Fanvue then drops every token from this
+   authorisation. The new tokens are written into the seat that asked, even if
+   the console has since switched to another account. */
+function refreshTokens(seat) {
+  if (!seat?.refresh) return Promise.reject(new Error('not_connected'))
+  const running = refreshing.get(seat)
+  if (running) return running
+
+  const work = (async () => {
+    const { ok, data } = await tokenRequest({
+      grant_type: 'refresh_token',
+      refresh_token: seat.refresh,
+    })
+    if (!isConnected(seat)) throw new Error('not_connected')
+
+    if (!ok) {
+      if (data.error === 'invalid_grant') {
+        endSeat(seat)
+        throw new Error('not_connected')
+      }
+      lastError = data.error_description || data.error || 'Fanvue did not refresh the token.'
+      throw new Error(lastError)
+    }
+
+    Object.assign(seat, buildSession(data, seat))
+    saveSession()
+    lastError = null
+    return seat
+  })().finally(() => refreshing.delete(seat))
+
+  refreshing.set(seat, work)
+  return work
+}
+
+async function ensureAccessToken(seat) {
+  if (!seat) throw new Error('not_connected')
+
+  if (seat.expiresAt - Date.now() < 5 * 60_000) {
+    /* Without offline access there is no refresh token. Use the token until
+       it truly expires, then ask for a new sign-in. */
+    if (!seat.refresh) {
+      if (Date.now() >= seat.expiresAt) {
+        endSeat(seat)
+        throw new Error('not_connected')
+      }
+      return seat.access
+    }
+    await refreshTokens(seat)
+  }
+  return seat.access
+}
+
+/* One call to Fanvue for one seat, with one retry after a refused token. */
+async function callFanvue(seat, path, init = {}) {
+  const call = (token) =>
+    fetch(`${API}${path}`, {
+      ...init,
+      headers: {
+        ...init.headers,
+        authorization: `Bearer ${token}`,
+        'X-Fanvue-API-Version': API_VERSION,
+      },
+      signal: AbortSignal.timeout(FANVUE_TIMEOUT_MS),
+    })
+
+  let res = await call(await ensureAccessToken(seat))
+  if (res.status === 401 && seat.refresh) {
+    await refreshTokens(seat)
+    res = await call(seat.access)
   }
 
   const body = await res.json().catch(() => null)
   return { status: res.status, body }
+}
+
+/* The seat is fixed when the call is made, so an account switch part way
+   through cannot file one account's answer under another. */
+function apiGet(path, seat = session) {
+  return callFanvue(seat, path)
+}
+
+/* A read that Fanvue wants as a POST: the fan insights batch. It changes
+   nothing on Fanvue and keeps the same failure wording as a GET read. */
+async function sendReadPost(res, path, body, scope) {
+  if (!session) {
+    json(res, 401, { error: 'not_connected', message: 'Connect Fanvue in Settings first.' })
+    return
+  }
+  const { status, body: payload } = await callFanvue(session, path, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (status !== 200) {
+    json(res, status, readableApiError(status, payload, scope))
+    return
+  }
+  json(res, 200, payload)
 }
 
 /* Readable words for a failed Fanvue call. The UI shows `message` and, for a
@@ -433,7 +997,10 @@ const PASS_THROUGH = new Set([
   'filter',
   'search',
   'sortBy',
+  'sortField',
   'sortDirection',
+  'startDate',
+  'endDate',
   'mediaType',
   'folderName',
   'status',
@@ -459,22 +1026,24 @@ function passQuery(url, keys) {
 /* One read route: no session means a clear 401, and a Fanvue failure keeps
    its status but arrives with a sentence a person can act on. */
 async function sendRead(res, path, scope) {
-  if (!session) {
+  const seat = session
+  if (!seat) {
     json(res, 401, { error: 'not_connected', message: 'Connect Fanvue in Settings first.' })
     return
   }
-  const { status, body } = await apiGet(path)
+  const { status, body } = await apiGet(path, seat)
   if (status !== 200) {
     json(res, status, readableApiError(status, body, scope))
     return
   }
-  collectRead(path, body)
+  collectRead(seat, path, body)
   json(res, 200, body)
 }
 
-async function fetchProfile() {
+/* The name on a new sign-in, read before the seat is filed. */
+async function fetchProfile(seat) {
   try {
-    const { status, body } = await apiGet('/v1/users/me')
+    const { status, body } = await apiGet('/v1/users/me', seat)
     if (status !== 200 || !body) return null
     const data = body.data ?? body
     const user = data.user ?? data
@@ -535,14 +1104,33 @@ function sendFile(res, file) {
   }
 }
 
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url || '/', APP_ORIGIN)
-  const path = url.pathname
-
+/* A browser names the page that sends a change. Another site, or another app
+   on another port of this machine, must not change anything here. */
+function foreignChange(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return false
+  if (req.headers['sec-fetch-site'] === 'cross-site') return true
+  const origin = req.headers.origin
+  if (!origin) return false
   try {
-    /* A page on another site must not post here, even on this machine. */
-    if (req.method === 'POST' && req.headers['sec-fetch-site'] === 'cross-site') {
-      json(res, 403, { error: 'bad_origin' })
+    return !LOCAL_HOSTS.has(new URL(origin).host)
+  } catch {
+    return true
+  }
+}
+
+const server = createServer(async (req, res) => {
+  try {
+    /* Parsed inside the try: a malformed address must not stop the server. */
+    const url = new URL(req.url || '/', APP_ORIGIN)
+    const path = url.pathname
+
+    if (!LOCAL_HOSTS.has(String(req.headers.host ?? '').toLowerCase()) && !path.startsWith('/l/')) {
+      json(res, 403, { error: 'bad_host', message: `Open this app at ${APP_ORIGIN}.` })
+      return
+    }
+
+    if (foreignChange(req)) {
+      json(res, 403, { error: 'bad_origin', message: `Changes are accepted from ${APP_ORIGIN} only.` })
       return
     }
 
@@ -626,42 +1214,47 @@ const server = createServer(async (req, res) => {
         return
       }
 
-      generation += 1
-      storeTokens(data)
+      /* This sign-in is an account of its own. The seat in use stays in use
+         until the new one has a name. */
+      const added = buildSession(data)
+      added.profile = await fetchProfile(added)
+      if (!adoptSession(added)) {
+        fail('Fanvue did not send a handle for this account. It cannot be filed under a name.')
+        return
+      }
       lastError = null
-      session.profile = await fetchProfile()
-      saveSession() /* again: the name is in the saved file now */
       redirect(res, SETTINGS, CLEAR_COOKIE)
       return
     }
 
     if (path === '/api/auth/disconnect' && req.method === 'POST') {
-      generation += 1
-      session = null
       pending.clear()
-      lastError = null
-      clearSessionFile()
       /* The saved copy belongs to the account that is now gone. */
-      clearCollected()
-      res.writeHead(204, { 'cache-control': 'no-store' })
-      res.end()
+      const leaving = session
+      if (leaving) {
+        dropSeat(leaving.key)
+        clearCollected(accountKeyOf(leaving))
+      }
+      lastError = null
+      json(res, 200, accountsBody())
       return
     }
 
     if (path === '/api/me' && req.method === 'GET') {
-      if (!session) {
+      const seat = session
+      if (!seat) {
         json(res, 401, { error: 'not_connected' })
         return
       }
-      const { status, body } = await apiGet('/v1/users/me')
+      const { status, body } = await apiGet('/v1/users/me', seat)
       /* A profile saved before the ID was kept gets it now. */
       if (status === 200 && body) {
         const data = body.data ?? body
         const user = data.user ?? data
-        session.profile = {
-          uuid: user.uuid ?? user.id ?? session.profile?.uuid ?? null,
-          name: user.displayName ?? user.name ?? user.username ?? session.profile?.name ?? null,
-          handle: user.username ?? user.handle ?? session.profile?.handle ?? null,
+        seat.profile = {
+          uuid: user.uuid ?? user.id ?? seat.profile?.uuid ?? null,
+          name: user.displayName ?? user.name ?? user.username ?? seat.profile?.name ?? null,
+          handle: user.username ?? user.handle ?? seat.profile?.handle ?? null,
         }
         saveSession()
       }
@@ -711,6 +1304,30 @@ const server = createServer(async (req, res) => {
       return
     }
 
+    /* The subscriber list holds each fan's plan: status, price and billing
+       cycle. The Fans and Inbox screens read it to show the plan a fan holds. */
+    if (path === '/api/subscribers' && req.method === 'GET') {
+      const query = passQuery(url, ['cursor', 'size', 'sortField', 'sortDirection', 'startDate', 'endDate'])
+      await sendRead(res, `/v1/subscribers${query}`, 'read:fan')
+      return
+    }
+
+    /* The fan status for a page of fans in one call: subscriber, expired,
+       follower or not_contactable. It fills the plan column for a fan who is
+       not in the subscriber list. */
+    if (path === '/api/insights/fans' && req.method === 'POST') {
+      const body = await readBody(req)
+      const uuids = Array.isArray(body?.userUuids)
+        ? body.userUuids.filter((uuid) => typeof uuid === 'string').slice(0, 100)
+        : []
+      if (!uuids.length) {
+        json(res, 400, { error: 'bad_request', message: 'Send at least one fan ID.' })
+        return
+      }
+      await sendReadPost(res, '/v1/insights/fans/batch', { userUuids: uuids }, 'read:insights')
+      return
+    }
+
     if (path === '/api/store' && req.method === 'GET') {
       json(res, 200, storeSummary())
       return
@@ -719,6 +1336,188 @@ const server = createServer(async (req, res) => {
     if (path === '/api/store' && req.method === 'DELETE') {
       clearCollected()
       json(res, 200, storeSummary())
+      return
+    }
+
+    if (path === '/api/accounts' && req.method === 'GET') {
+      json(res, 200, accountsBody())
+      return
+    }
+
+    if (path === '/api/accounts/active' && req.method === 'POST') {
+      const body = await readBody(req)
+      const key = typeof body?.key === 'string' ? body.key : ''
+      if (!sessions.has(key)) {
+        json(res, 404, {
+          error: 'unknown_account',
+          message: 'That account is not connected on this machine.',
+        })
+        return
+      }
+      useAccount(key)
+      saveSession()
+      lastError = null
+      json(res, 200, accountsBody())
+      return
+    }
+
+    if (path === '/api/accounts/remove' && req.method === 'POST') {
+      const body = await readBody(req)
+      const key = typeof body?.key === 'string' ? body.key : ''
+      if (!sessions.has(key)) {
+        json(res, 404, {
+          error: 'unknown_account',
+          message: 'That account is not connected on this machine.',
+        })
+        return
+      }
+      const leaving = sessions.get(key)
+      dropSeat(key)
+      lastError = null
+      clearCollected(accountKeyOf(leaving) ?? key)
+      json(res, 200, accountsBody())
+      return
+    }
+
+    if (path === '/api/store/location' && req.method === 'POST') {
+      const body = await readBody(req)
+      const picked = chooseDataDir(body?.dir)
+      if (picked.error) {
+        json(res, 400, { error: 'bad_folder', message: picked.error })
+        return
+      }
+      applyDataDir(picked.dir)
+      json(res, 200, storeSummary())
+      return
+    }
+
+    if (path === '/api/sync' && req.method === 'POST') {
+      const result = await runSync()
+      json(res, 200, { ...result, store: storeSummary() })
+      return
+    }
+
+    if (path === '/api/sync/settings' && req.method === 'POST') {
+      const body = await readBody(req)
+      if (typeof body?.auto === 'boolean') settings.sync.auto = body.auto
+      const minutes = Number(body?.minutes)
+      if (Number.isFinite(minutes) && minutes >= 1) settings.sync.minutes = Math.min(1440, Math.round(minutes))
+      saveSettings()
+      json(res, 200, storeSummary())
+      return
+    }
+
+    /* ---------------------------- link page ---------------------------- */
+
+    if (path === '/api/links' && req.method === 'GET') {
+      json(res, 200, linksBody())
+      return
+    }
+
+    /* The page name, bio and address. The address is the slug a fan types. */
+    if (path === '/api/links' && req.method === 'POST') {
+      const body = await readBody(req)
+      const typed = String(body?.slug ?? '').trim()
+      const slug = sanitizeSlug(typed)
+      if (typed && slug.length < 2) {
+        json(res, 400, {
+          error: 'bad_slug',
+          message: 'The address needs 2 or more letters, numbers or dashes.',
+        })
+        return
+      }
+      settings.links.slug = slug
+      if (typeof body?.title === 'string') settings.links.title = body.title.trim().slice(0, 80)
+      if (typeof body?.bio === 'string') settings.links.bio = body.bio.trim().slice(0, 300)
+      saveSettings()
+      json(res, 200, linksBody())
+      return
+    }
+
+    /* The list of links. Clicks stay with a link that keeps its id. */
+    if (path === '/api/links/items' && req.method === 'POST') {
+      const body = await readBody(req)
+      const list = Array.isArray(body?.items) ? body.items : null
+      if (!list) {
+        json(res, 400, { error: 'bad_request', message: 'Send the list of links.' })
+        return
+      }
+      if (list.length > 25) {
+        json(res, 400, { error: 'too_many', message: 'A page holds up to 25 links.' })
+        return
+      }
+
+      const items = []
+      const seen = new Set()
+      for (const raw of list) {
+        const url = String(raw?.url ?? '').trim().slice(0, 2000)
+        if (!/^https?:\/\//i.test(url)) {
+          json(res, 400, {
+            error: 'bad_url',
+            message: 'A link needs an address that starts with http:// or https://.',
+          })
+          return
+        }
+        let id = String(raw?.id ?? '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)
+        if (!id || seen.has(id)) id = randomBytes(4).toString('hex')
+        seen.add(id)
+        const old = settings.links.items.find((entry) => entry.id === id)
+        const label = String(raw?.label ?? '').trim().slice(0, 80)
+        items.push({
+          id,
+          label: label || url.replace(/^https?:\/\//i, ''),
+          url,
+          on: raw?.on !== false,
+          clicks: old?.clicks ?? 0,
+          lastClickAt: old?.lastClickAt ?? null,
+        })
+      }
+
+      settings.links.items = items
+      saveSettings()
+      json(res, 200, linksBody())
+      return
+    }
+
+    /* Fanvue's own tracking links. Read only: this console never creates one. */
+    if (path === '/api/tracking-links' && req.method === 'GET') {
+      await sendRead(res, '/v1/tracking-links?limit=50', 'read:tracking_links')
+      return
+    }
+
+    /* The public page and its click counter. A fan opens /l/<slug>, then taps
+       a link and lands on the address it holds. */
+    const publicLink = path.match(/^\/l\/([a-z0-9-]+)(?:\/([a-zA-Z0-9]+))?$/)
+    if (publicLink && req.method === 'GET') {
+      const slug = publicLink[1]
+      const itemId = publicLink[2] ?? null
+      if (slug !== linkSlug()) {
+        json(res, 404, { error: 'not_found', message: 'No link page has that address.' })
+        return
+      }
+
+      if (itemId) {
+        const item = settings.links.items.find((entry) => entry.id === itemId && entry.on)
+        if (item) {
+          countClick(item.id)
+          redirect(res, item.url)
+          return
+        }
+        redirect(res, `/l/${slug}`)
+        return
+      }
+
+      /* A visit is not a click: the chart counts taps on the links. */
+      settings.links.views += 1
+      saveSettings()
+
+      const html = linkPageHtml()
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-length': Buffer.byteLength(html),
+      })
+      res.end(html)
       return
     }
 
@@ -734,39 +1533,72 @@ const server = createServer(async (req, res) => {
 
     json(res, 404, { error: 'not_found' })
   } catch (error) {
-    const message = String(error?.message || error)
-    json(res, message === 'not_connected' ? 401 : 502, { error: message })
+    const reason = String(error?.message || error)
+    console.log(`${req.method} ${req.url} failed:`, reason)
+    if (res.headersSent) {
+      res.end()
+      return
+    }
+    if (reason === 'not_connected') {
+      json(res, 401, { error: reason, message: lastError ?? 'Connect Fanvue in Settings first.' })
+      return
+    }
+    json(res, 502, {
+      error: 'upstream',
+      message:
+        error?.name === 'TimeoutError'
+          ? 'Fanvue did not answer in time. Try again in a moment.'
+          : `The request did not finish: ${reason}`,
+    })
   }
 })
 
 /* Renew 10 minutes before the hour ends. Without this, an idle app lets the
-   access token die, and the next call has to wait for a refresh. */
+   access token die, and the next call has to wait for a refresh. Every seat is
+   renewed, so switching accounts never lands on a dead one. */
 const KEEP_ALIVE_MS = 5 * 60_000
-let keepAlive = null
 
-async function keepSessionAlive() {
-  if (!session?.refresh || refreshing) return
-  if (session.expiresAt - Date.now() > 10 * 60_000) return
-  try {
-    await refreshTokens()
-  } catch (error) {
-    /* refreshTokens() already dropped the session on invalid_grant */
-    console.log('Token renewal failed:', String(error?.message || error))
+async function keepSessionsAlive() {
+  for (const seat of [...sessions.values()]) {
+    if (!seat.refresh || seat.expiresAt - Date.now() > 10 * 60_000) continue
+    try {
+      await refreshTokens(seat)
+    } catch (error) {
+      /* refreshTokens() already dropped the seat on invalid_grant */
+      console.log('Token renewal failed:', String(error?.message || error))
+    }
   }
+}
+
+/* The timed sync. Every minute it reads the clock, not a countdown, so a
+   change to the interval takes effect at once. */
+const SYNC_TICK_MS = 60_000
+
+function startSyncTimer() {
+  setInterval(() => {
+    if (!settings.sync.auto || !session || syncState.syncing) return
+    const every = Math.max(1, settings.sync.minutes) * 60_000
+    const last = syncState.lastSync ? new Date(syncState.lastSync).getTime() : 0
+    if (Date.now() - last >= every) void runSync()
+  }, SYNC_TICK_MS)
 }
 
 server.listen(PORT, '127.0.0.1', () => {
   session = loadSession()
+  startSyncTimer()
+  /* Started whether or not a session was saved: an account connected later
+     needs renewing too. */
+  setInterval(keepSessionsAlive, KEEP_ALIVE_MS)
+  void keepSessionsAlive() /* renew at once if one is nearly out */
   if (session) {
     console.log(
-      `Saved session loaded for ${session.profile?.handle ? `@${session.profile.handle}` : 'the connected account'}.`,
+      `Saved session loaded for ${session.profile?.handle ? `@${session.profile.handle}` : 'the connected account'} (${sessions.size} account${sessions.size === 1 ? '' : 's'}).`,
     )
-    keepAlive = setInterval(keepSessionAlive, KEEP_ALIVE_MS)
-    void keepSessionAlive() /* renew at once if it is nearly out */
-    if (!session.profile?.uuid) {
-      void fetchProfile().then((profile) => {
-        if (profile && session) {
-          session.profile = profile
+    const seat = session
+    if (!seat.profile?.uuid) {
+      void fetchProfile(seat).then((profile) => {
+        if (profile && isConnected(seat)) {
+          seat.profile = profile
           saveSession()
         }
       })

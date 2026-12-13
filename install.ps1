@@ -80,28 +80,31 @@ foreach ($file in 'package.json', '.gitignore') {
 function Write-InstalledEnv {
   param([string]$Source, [string]$Destination)
 
-  $keep = @()
-  if (Test-Path $Source) {
-    $keep = Get-Content $Source | Where-Object {
-      $_ -match '^\s*[A-Z0-9_]+\s*=' -and $_ -notmatch '^\s*(API_PORT|APP_ORIGIN|FANVUE_REDIRECT_URI)\s*='
-    }
-  }
-
   $clientId = $null
   $clientSecret = $null
-  foreach ($line in $keep) {
-    if ($line -match '^\s*FANVUE_CLIENT_ID\s*=\s*(.+)$') { $clientId = $Matches[1].Trim() }
-    if ($line -match '^\s*FANVUE_CLIENT_SECRET\s*=\s*(.+)$') { $clientSecret = $Matches[1].Trim() }
+  $scopes = $null
+  # The source .env wins. A value it lacks is kept from the installed copy, so
+  # running setup again does not ask for it twice.
+  foreach ($file in $Destination, $Source) {
+    if (-not (Test-Path $file)) { continue }
+    foreach ($line in (Get-Content $file)) {
+      if ($line -match '^\s*FANVUE_CLIENT_ID\s*=\s*(\S.*)$') { $clientId = $Matches[1].Trim() }
+      if ($line -match '^\s*FANVUE_CLIENT_SECRET\s*=\s*(\S.*)$') { $clientSecret = $Matches[1].Trim() }
+      if ($line -match '^\s*FANVUE_SCOPES\s*=\s*(\S.*)$') { $scopes = $Matches[1].Trim() }
+    }
   }
 
   if (-not $clientId) { $clientId = Read-Host 'Fanvue client ID' }
   if (-not $clientSecret) { $clientSecret = Read-Host 'Fanvue client secret' }
+  if (-not $scopes) {
+    $scopes = 'read:self read:creator read:chat write:chat read:fan read:media write:media read:post write:post read:insights'
+  }
 
   $body = @(
     '# Written by install.ps1. Never commit this file.',
     "FANVUE_CLIENT_ID=$clientId",
     "FANVUE_CLIENT_SECRET=$clientSecret",
-    'FANVUE_SCOPES=read:self read:creator read:chat write:chat read:fan read:media write:media read:post write:post read:insights',
+    "FANVUE_SCOPES=$scopes",
     'API_PORT=5183',
     'APP_ORIGIN=http://127.0.0.1:5183',
     'FANVUE_REDIRECT_URI=http://127.0.0.1:5183/api/auth/callback'

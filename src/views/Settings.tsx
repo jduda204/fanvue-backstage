@@ -5,10 +5,12 @@ import {
   Copy,
   KeyRound,
   Link2,
+  RefreshCw,
   Send,
   ShieldCheck,
   Smartphone,
   Trash2,
+  UserPlus,
 } from 'lucide-react'
 import {
   Avatar,
@@ -19,16 +21,20 @@ import {
   KV,
   Meter,
   Modal,
+  NumberInput,
   PageHead,
   Panel,
   Pills,
   Switch,
   Tabs,
 } from '../components/ui'
-import { DEFAULT_SCOPES, useFanvueAuth } from '../auth'
-import { timeAgo, type StoreSummary } from '../live'
+import { DEFAULT_SCOPES, announceAccountChange, useFanvueAuth } from '../auth'
+import { ApiError, apiGet, apiPost, timeAgo, type AccountsBody, type StoreSummary } from '../live'
 import { THEMES, useTheme } from '../theme'
 import { checkStoreUrl, saveStoreUrl, useStoreUrl } from '../prefs'
+import { inQuietHours, useAiSettings, type AiSettings } from '../autopilot'
+import { useStoredState } from '../stored'
+import { go } from '../nav'
 
 type TabKey = 'accounts' | 'ai' | 'alerts' | 'safety' | 'brand'
 type Approval = 'auto' | 'threshold' | 'all'
@@ -37,11 +43,11 @@ type Disclosure = 'handoff' | 'person' | 'custom'
 const dash = '—'
 
 const providers = [
-  { id: 'openai', name: 'OpenAI', model: 'gpt-4.1', note: 'Vision on. Reads fan photos and videos.', configured: true },
-  { id: 'anthropic', name: 'Anthropic', model: 'claude-sonnet', note: 'Long context. Good for rule-heavy chats.', configured: false },
-  { id: 'google', name: 'Google', model: 'gemini-pro', note: 'Vision on. Cheap for short replies.', configured: false },
-  { id: 'xai', name: 'xAI', model: 'grok', note: 'Fast. Filters less than the others.', configured: false },
-  { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-chat', note: 'Cheapest. No vision.', configured: false },
+  { id: 'openai', name: 'OpenAI', model: 'gpt-4.1', note: 'Vision on. Reads fan photos and videos.' },
+  { id: 'anthropic', name: 'Anthropic', model: 'claude-sonnet', note: 'Long context. Good for rule-heavy chats.' },
+  { id: 'google', name: 'Google', model: 'gemini-pro', note: 'Vision on. Cheap for short replies.' },
+  { id: 'xai', name: 'xAI', model: 'grok', note: 'Fast. Filters less than the others.' },
+  { id: 'deepseek', name: 'DeepSeek', model: 'deepseek-chat', note: 'Cheapest. No vision.' },
 ]
 
 const events = [
@@ -78,7 +84,6 @@ const disclosureOptions: { value: Disclosure; title: string; body: string }[] = 
 
 export default function Settings() {
   const [tab, setTab] = useState<TabKey>('accounts')
-  const [saved, setSaved] = useState(false)
 
   /* accounts */
   const { state: fanvue, error: fanvueError, reload: reloadFanvue } = useFanvueAuth()
@@ -86,28 +91,45 @@ export default function Settings() {
   const { theme, setTheme } = useTheme()
   const { url: storeUrl } = useStoreUrl()
   const [storeDraft, setStoreDraft] = useState(storeUrl)
+  const [audiences, setAudiences] = useStoredState<Record<string, { reply: boolean; tone: string }>>('backstage.settings.audiences', {
+    Followers: { reply: true, tone: 'Soft' },
+    'Trial fans': { reply: true, tone: 'Warm' },
+    Subscribers: { reply: true, tone: 'Warm' },
+  })
   const [storeError, setStoreError] = useState<string | null>(null)
   const [storeSaved, setStoreSaved] = useState(false)
   const [disconnectOpen, setDisconnectOpen] = useState(false)
   const [dataFile, setDataFile] = useState<StoreSummary | null>(null)
   const [dataFileError, setDataFileError] = useState<string | null>(null)
   const [clearing, setClearing] = useState(false)
+  const [accounts, setAccounts] = useState<AccountsBody | null>(null)
+  const [accountsError, setAccountsError] = useState<string | null>(null)
+  const [busyAccount, setBusyAccount] = useState<string | null>(null)
+  const [dirDraft, setDirDraft] = useState('')
+  const [dirError, setDirError] = useState<string | null>(null)
+  const [dirSaved, setDirSaved] = useState(false)
+  const [syncing, setSyncing] = useState(false)
+  const [syncMessage, setSyncMessage] = useState<string | null>(null)
+  const [syncAuto, setSyncAuto] = useState(false)
+  const [syncMinutes, setSyncMinutes] = useState('30')
 
   /* ai */
-  const [keys, setKeys] = useState<Record<string, string>>({ openai: '••••••••••••••••' })
-  const [baseUrl, setBaseUrl] = useState('')
-  const [model, setModel] = useState('gpt-4.1')
-  const [temp, setTemp] = useState('0.7')
-  const [replyLength, setReplyLength] = useState('Short (1 to 2 lines)')
-  const [approval, setApproval] = useState<Approval>('threshold')
-  const [threshold, setThreshold] = useState('20')
+  const [template, setTemplate] = useStoredState(
+    'backstage.settings.unlockMessage',
+    'I set {{item}} aside for you. Code {{code}} holds it for 24 hours, {{price}}. Do not make me wait.',
+  )
+  const [baseUrl, setBaseUrl] = useStoredState('backstage.settings.baseUrl', '')
+  const [model, setModel] = useStoredState('backstage.settings.model', 'gpt-4.1')
+  const [temp, setTemp] = useStoredState('backstage.settings.temp', '0.7')
+  const [replyLength, setReplyLength] = useStoredState('backstage.settings.replyLength', 'Short (1 to 2 lines)')
+  const [approval, setApproval] = useStoredState<Approval>('backstage.settings.approval', 'threshold')
+  const [threshold, setThreshold] = useStoredState('backstage.settings.threshold', '20')
 
   /* alerts */
-  const [telegram, setTelegram] = useState(false)
-  const [digest, setDigest] = useState(true)
-  const [digestTime, setDigestTime] = useState('09:00')
-  const [browser, setBrowser] = useState(true)
-  const [eventsOn, setEventsOn] = useState<Record<string, boolean>>({
+  const [digest, setDigest] = useStoredState('backstage.settings.digest', true)
+  const [digestTime, setDigestTime] = useStoredState('backstage.settings.digestTime', '09:00')
+  const [browser, setBrowser] = useStoredState('backstage.settings.browser', true)
+  const [eventsOn, setEventsOn] = useStoredState<Record<string, boolean>>('backstage.settings.eventsOn', {
     'Approval needed': true,
     'New chat': false,
     'Low credits': true,
@@ -119,23 +141,29 @@ export default function Settings() {
   })
 
   /* safety */
-  const [disclosure, setDisclosure] = useState<Disclosure>('handoff')
-  const [customReply, setCustomReply] = useState('A real person reads these messages. Ask me anything.')
-  const [moderation, setModeration] = useState(true)
-  const [watermark, setWatermark] = useState(true)
-  const [labelAI, setLabelAI] = useState(true)
-  const [labelTeam, setLabelTeam] = useState(false)
+  const [disclosure, setDisclosure] = useStoredState<Disclosure>('backstage.settings.disclosure', 'handoff')
+  const [customReply, setCustomReply] = useStoredState('backstage.settings.customReply', 'A real person reads these messages. Ask me anything.')
+  const [moderation, setModeration] = useStoredState('backstage.settings.moderation', true)
+  const [watermark, setWatermark] = useStoredState('backstage.settings.watermark', true)
+  const [labelAI, setLabelAI] = useStoredState('backstage.settings.labelAI', true)
+  const [labelTeam, setLabelTeam] = useStoredState('backstage.settings.labelTeam', false)
 
   /* brand */
-  const [brandName, setBrandName] = useState('')
-  const [tint, setTint] = useState(tints[0])
-  const [accent, setAccent] = useState(accents[0])
+  const [brandName, setBrandName] = useStoredState('backstage.settings.brandName', '')
+  const [tint, setTint] = useStoredState('backstage.settings.tint', tints[0])
+  const [accent, setAccent] = useStoredState('backstage.settings.accent', accents[0])
   const [copied, setCopied] = useState(false)
 
-  const save = () => {
-    setSaved(true)
-    window.setTimeout(() => setSaved(false), 2000)
-  }
+  /* The AI behaviour, shared with Your AI, the Inbox and Approvals. */
+  const { settings: ai, update: updateAi } = useAiSettings()
+  const [ruleWhen, setRuleWhen] = useState('')
+  const [ruleThen, setRuleThen] = useState('')
+
+  const setBehaviour = (
+    key: 'typing' | 'fanMemory' | 'vision' | 'autoTag' | 'orderedSets' | 'greetings',
+    value: boolean,
+    title: string,
+  ) => updateAi({ [key]: value } as Partial<AiSettings>, `${title} ${value ? 'on' : 'off'}.`)
 
   const testConnection = async () => {
     setTest('testing')
@@ -178,6 +206,107 @@ export default function Settings() {
     }
   }
 
+  /* The seats this install holds, seat 1 first. */
+  const loadAccounts = useCallback(async () => {
+    try {
+      setAccounts(await apiGet<AccountsBody>('/api/accounts'))
+      setAccountsError(null)
+    } catch {
+      setAccounts(null)
+      setAccountsError('The API server is not running, so the list of accounts cannot be shown.')
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadAccounts()
+  }, [loadAccounts, fanvue?.connected, fanvue?.profile?.handle])
+
+  /* The saved path and the timer come from the server, not from this browser. */
+  useEffect(() => {
+    if (!dataFile) return
+    setDirDraft(dataFile.location?.dir ?? '')
+    setSyncAuto(dataFile.sync?.auto ?? false)
+    setSyncMinutes(String(dataFile.sync?.minutes ?? 30))
+  }, [dataFile?.location?.dir, dataFile?.sync?.auto, dataFile?.sync?.minutes])
+
+  /* Every screen follows the seat picked here. */
+  const pickAccount = async (key: string) => {
+    setBusyAccount(key)
+    setAccountsError(null)
+    try {
+      setAccounts(await apiPost<AccountsBody>('/api/accounts/active', { key }))
+      setTest('idle')
+      announceAccountChange()
+      await reloadFanvue()
+      await loadStore()
+      setSyncMessage(null)
+    } catch (error) {
+      setAccountsError(
+        error instanceof ApiError ? error.message : 'The API server did not switch the account.',
+      )
+    } finally {
+      setBusyAccount(null)
+    }
+  }
+
+  const removeAccount = async (key: string) => {
+    setBusyAccount(key)
+    setAccountsError(null)
+    try {
+      setAccounts(await apiPost<AccountsBody>('/api/accounts/remove', { key }))
+      announceAccountChange()
+      await reloadFanvue()
+      await loadStore()
+      setSyncMessage(null)
+    } catch (error) {
+      setAccountsError(
+        error instanceof ApiError ? error.message : 'The API server did not remove the account.',
+      )
+    } finally {
+      setBusyAccount(null)
+    }
+  }
+
+  /* An empty path goes back to the app folder. */
+  const saveDataDir = async (dir: string) => {
+    setDirError(null)
+    try {
+      setDataFile(await apiPost<StoreSummary>('/api/store/location', { dir }))
+      setDirSaved(true)
+      window.setTimeout(() => setDirSaved(false), 2500)
+    } catch (error) {
+      setDirError(
+        error instanceof ApiError ? error.message : 'The API server did not answer. The folder did not change.',
+      )
+    }
+  }
+
+  const syncNow = async () => {
+    setSyncing(true)
+    setSyncMessage(null)
+    try {
+      const result = await apiPost<{ ok: boolean; message: string; store: StoreSummary }>('/api/sync')
+      setDataFile(result.store)
+      setSyncMessage(result.message)
+    } catch (error) {
+      setSyncMessage(
+        error instanceof ApiError ? error.message : 'The API server did not answer. Nothing was synced.',
+      )
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const saveSyncTimer = async (auto = syncAuto, minutes = syncMinutes) => {
+    const every = Math.max(1, Math.min(1440, Math.round(Number(minutes) || 30)))
+    setSyncMinutes(String(every))
+    try {
+      setDataFile(await apiPost<StoreSummary>('/api/sync/settings', { auto, minutes: every }))
+    } catch {
+      setSyncMessage('The API server did not answer. The timer did not change.')
+    }
+  }
+
   /* Keeps the store link valid before it is saved. */
   const saveStore = () => {
     const problem = checkStoreUrl(storeDraft)
@@ -188,31 +317,20 @@ export default function Settings() {
     window.setTimeout(() => setStoreSaved(false), 2000)
   }
 
+  const sdkDays = Math.ceil((new Date(2027, 0, 8).getTime() - Date.now()) / 86_400_000)
+
   const copyLink = () => {
     navigator.clipboard?.writeText(storeUrl).catch(() => {})
     setCopied(true)
     window.setTimeout(() => setCopied(false), 2000)
   }
 
-  const headActions = (
-    <>
-      {saved ? (
-        <span className="row" style={{ color: 'var(--jade)', fontSize: 12.5 }}>
-          <Check size={13} /> Saved
-        </span>
-      ) : null}
-      <Btn variant="primary" onClick={save}>
-        Save changes
-      </Btn>
-    </>
-  )
-
   return (
     <div className="page">
       <PageHead
         title="Settings"
         lede="The connection, the stored data and the rules that keep the account safe."
-        actions={headActions}
+        actions={<Badge tone="quiet">Changes save as you make them</Badge>}
       />
 
       <div className="stack stack--lg">
@@ -349,30 +467,72 @@ export default function Settings() {
               </Panel>
 
               <Panel
-                title="Connected account"
-                hint="Every screen in this console reads this one account"
+                title="Team"
+                hint="Seat 1 is the account that connected first. The seat in use is the one every screen reads."
                 actions={
-                  <Badge tone={fanvue?.connected ? 'jade' : 'gilt'}>
-                    {fanvue?.connected ? 'Connected' : 'Not connected'}
+                  <Badge tone={accounts?.count ? 'jade' : 'gilt'}>
+                    {accounts?.count ?? (fanvue?.connected ? 1 : 0)} connected
                   </Badge>
                 }
               >
-                {fanvue?.connected ? (
-                  <>
-                    <div className="row" style={{ gap: 11 }}>
-                      <Avatar name={fanvue.profile?.name ?? fanvue.profile?.handle ?? 'Fanvue'} size="lg" />
-                      <div>
-                        <div className="row">
-                          <span className="section-title" style={{ fontSize: 13 }}>
-                            {fanvue.profile?.name ?? 'Name not returned'}
-                          </span>
-                          <Badge tone="solid">Main</Badge>
+                <div className="stack" style={{ gap: 0 }}>
+                  {(accounts?.accounts ?? []).map((a, i) => {
+                    const busy = busyAccount === a.key
+                    return (
+                      <div
+                        key={a.key}
+                        className="row row--between"
+                        style={{ padding: '10px 0', borderBottom: '1px solid var(--line-soft)', gap: 12 }}
+                      >
+                        <div className="row" style={{ gap: 11, minWidth: 0 }}>
+                          <Avatar name={a.name ?? a.handle ?? 'Fanvue'} />
+                          <div style={{ minWidth: 0 }}>
+                            <div className="row row--wrap" style={{ gap: 6 }}>
+                              <span style={{ fontSize: 13 }}>{a.name ?? 'Name not returned'}</span>
+                              <Badge tone={a.primary ? 'solid' : 'quiet'}>Seat {i + 1}</Badge>
+                              {a.active ? <Badge tone="jade">In use</Badge> : null}
+                            </div>
+                            <div className="meta">
+                              {a.handle ? `@${a.handle}` : 'Handle not returned'}
+                              {a.primary ? ' · connected first' : ''}
+                            </div>
+                          </div>
                         </div>
-                        <div className="meta">
-                          {fanvue.profile?.handle ? `@${fanvue.profile.handle}` : 'Handle not returned'}
+                        <div className="row">
+                          <Btn
+                            size="sm"
+                            variant={a.active ? 'line' : 'primary'}
+                            disabled={a.active || busy}
+                            onClick={() => void pickAccount(a.key)}
+                          >
+                            {a.active ? 'Selected' : busy ? 'Switching…' : 'Use'}
+                          </Btn>
+                          <Btn
+                            size="sm"
+                            variant="danger"
+                            disabled={busy}
+                            onClick={() => void removeAccount(a.key)}
+                          >
+                            Remove
+                          </Btn>
                         </div>
                       </div>
-                    </div>
+                    )
+                  })}
+                  {!accounts?.count ? (
+                    <p className="hint" style={{ margin: '10px 0 0' }}>
+                      No account is connected yet. Connect Fanvue above to fill seat 1.
+                    </p>
+                  ) : null}
+                </div>
+                {accountsError ? (
+                  <p className="hint" style={{ color: 'var(--rouge)', marginTop: 10 }}>
+                    {accountsError}
+                  </p>
+                ) : null}
+
+                {fanvue?.connected ? (
+                  <>
                     <div className="panel panel--plain" style={{ padding: '2px 14px', marginTop: 12 }}>
                       <KV k="Account name" v={fanvue.profile?.name ?? 'not returned'} />
                       <KV
@@ -383,16 +543,36 @@ export default function Settings() {
                       <KV k="Scopes granted" v={`${fanvue.scopes.length} granted`} />
                     </div>
                     <p className="hint" style={{ marginTop: 10 }}>
-                      The name and handle come from the Fanvue sign-in. They are saved with the connection
-                      and shown in the rail, so the app always names the account it reads.
+                      {fanvue.profile?.name ? `${fanvue.profile.name} is in use. ` : ''}
+                      The rail, the top bar and the data file all follow this seat. Use another seat to
+                      change all three at once.
                     </p>
                   </>
                 ) : (
-                  <p className="hint" style={{ margin: 0 }}>
-                    Connect Fanvue above. The app reads the account name from the sign-in and shows it in
-                    every screen.
+                  <p className="hint" style={{ marginTop: 10 }}>
+                    Connect Fanvue above. The name and handle come from the sign-in and fill seat 1.
                   </p>
                 )}
+
+                <hr className="rule" />
+                <div className="row row--between" style={{ gap: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 13 }}>Connect another account</div>
+                    <p className="hint">
+                      Each Fanvue sign-in adds a seat. The new seat comes back to this console and goes
+                      into use.
+                    </p>
+                  </div>
+                  {fanvue?.configured ? (
+                    <a className="btn btn--primary" href="/api/auth/start">
+                      <UserPlus size={14} /> Add account
+                    </a>
+                  ) : (
+                    <Btn variant="primary" disabled>
+                      Add account
+                    </Btn>
+                  )}
+                </div>
               </Panel>
             </div>
 
@@ -407,7 +587,7 @@ export default function Settings() {
                 }
               >
                 <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
-                  <KV k="File" v={dataFile?.file ?? '.backstage-data.json'} />
+                  <KV k="File" v={dataFile?.location?.file ?? dataFile?.file ?? '.backstage-data.json'} />
                   <KV k="Account" v={dataFile?.current?.name ?? dataFile?.current?.handle ?? dash} />
                   <KV
                     k="Last read"
@@ -418,6 +598,7 @@ export default function Settings() {
                   <KV k="Vault items" v={String(dataFile?.current?.counts.media ?? 0)} />
                   <KV k="Posts" v={String(dataFile?.current?.counts.posts ?? 0)} />
                   <KV k="Folders" v={String(dataFile?.current?.counts.folders ?? 0)} />
+                  <KV k="Subscribers" v={String(dataFile?.current?.counts.subscribers ?? 0)} />
                 </div>
                 {dataFileError ? (
                   <p className="hint" style={{ color: 'var(--rouge)', marginTop: 10 }}>
@@ -436,9 +617,136 @@ export default function Settings() {
                   </Btn>
                 </div>
                 <p className="hint" style={{ marginTop: 10 }}>
-                  Disconnect also clears this file. A new copy of the app starts with no data, and fills the
-                  file again when it connects.
+                  Removing an account clears its part of this file. A new copy of the app starts with no
+                  data, and fills the file again when it connects.
                 </p>
+
+                <hr className="rule" />
+                <Field
+                  label="File location"
+                  hint="A folder on this machine, for example R:\BackstageData. Empty keeps the file in the app folder."
+                >
+                  <div className="row" style={{ gap: 8 }}>
+                    <input
+                      className="input mono"
+                      placeholder={dataFile?.location?.defaultFile ?? 'app folder'}
+                      value={dirDraft}
+                      onChange={(e) => {
+                        setDirDraft(e.target.value)
+                        setDirError(null)
+                        setDirSaved(false)
+                      }}
+                      spellCheck={false}
+                      aria-label="Data file folder"
+                    />
+                    <Btn size="sm" onClick={() => void saveDataDir(dirDraft)}>
+                      Save
+                    </Btn>
+                    <Btn
+                      size="sm"
+                      variant="line"
+                      onClick={() => {
+                        setDirDraft('')
+                        void saveDataDir('')
+                      }}
+                    >
+                      Default
+                    </Btn>
+                  </div>
+                </Field>
+                {dirError ? (
+                  <p className="hint" style={{ color: 'var(--rouge)', marginTop: 8 }}>
+                    {dirError}
+                  </p>
+                ) : dirSaved ? (
+                  <p className="row" style={{ color: 'var(--jade)', marginTop: 8, gap: 5 }}>
+                    <Check size={13} /> Saved. The file moved to the new path.
+                  </p>
+                ) : (
+                  <p className="hint" style={{ marginTop: 8 }}>
+                    {dataFile?.location?.dir
+                      ? `Saved folder: ${dataFile.location.dir}`
+                      : `Saved folder: the app folder (${dataFile?.location?.defaultFile ?? '.backstage-data.json'}).`}
+                  </p>
+                )}
+              </Panel>
+
+              <Panel
+                title="Sync"
+                hint="Copy the account into the file, now or on a timer"
+                actions={
+                  <Badge tone={dataFile?.sync?.lastSync ? 'jade' : 'quiet'}>
+                    {dataFile?.sync?.lastSync ? `Synced ${timeAgo(dataFile.sync.lastSync)}` : 'Never synced'}
+                  </Badge>
+                }
+              >
+                <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
+                  <KV k="Account" v={fanvue?.profile?.name ?? 'not connected'} />
+                  <KV
+                    k="Last sync"
+                    v={dataFile?.sync?.lastSync ? timeAgo(dataFile.sync.lastSync) : 'nothing synced yet'}
+                  />
+                  <KV k="Chats" v={String(dataFile?.sync?.counts?.chats ?? 0)} />
+                  <KV k="Chats with messages" v={String(dataFile?.sync?.counts?.messages ?? 0)} />
+                  <KV k="Vault items" v={String(dataFile?.sync?.counts?.media ?? 0)} />
+                  <KV k="Posts" v={String(dataFile?.sync?.counts?.posts ?? 0)} />
+                </div>
+                <div className="row row--between" style={{ marginTop: 12 }}>
+                  <Btn
+                    variant="primary"
+                    size="sm"
+                    icon={<RefreshCw size={13} />}
+                    onClick={() => void syncNow()}
+                    disabled={syncing || !fanvue?.connected}
+                  >
+                    {syncing ? 'Syncing…' : 'Sync now'}
+                  </Btn>
+                  <span className="meta">The button reads Fanvue at once</span>
+                </div>
+                <hr className="rule" />
+                <div className="row row--between">
+                  <div>
+                    <div style={{ fontSize: 13 }}>Timed sync</div>
+                    <p className="hint">
+                      Runs in the app server. It keeps going when this window is closed.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={syncAuto}
+                    onChange={(v) => {
+                      setSyncAuto(v)
+                      void saveSyncTimer(v, syncMinutes)
+                    }}
+                  />
+                </div>
+                <div className="row" style={{ marginTop: 10, gap: 8 }}>
+                  <span className="meta">Every</span>
+                  <input
+                    className="input input--sm"
+                    type="number"
+                    min="1"
+                    max="1440"
+                    style={{ width: 90 }}
+                    value={syncMinutes}
+                    onChange={(e) => setSyncMinutes(e.target.value)}
+                    aria-label="Minutes between syncs"
+                  />
+                  <span className="meta">minutes</span>
+                  <Btn size="sm" variant="line" onClick={() => void saveSyncTimer()}
+                  >
+                    Save timer
+                  </Btn>
+                </div>
+                {syncMessage ? (
+                  <p className="hint" style={{ marginTop: 10, color: 'var(--text-dim)' }}>
+                    {syncMessage}
+                  </p>
+                ) : null}
+                {dataFile?.sync?.lastError ? (
+                  <p className="hint" style={{ color: 'var(--rouge)', marginTop: 8 }}>
+                    Last sync stopped early: {dataFile.sync.lastError}
+                  </p>
+                ) : null}
               </Panel>
 
               <Panel title="Appearance" hint="The colour theme of this console">
@@ -547,8 +855,8 @@ export default function Settings() {
             <div className="stack stack--lg">
               <Panel
                 title="Providers"
-                hint="Bring your own key. Nothing is sent to a provider you have not saved."
-                actions={<Badge tone="quiet">5 available</Badge>}
+                hint="Not connected yet. This console calls no model, so it takes no key."
+                actions={<Badge tone="quiet">Planned</Badge>}
               >
                 <div className="stack">
                   {providers.map((p) => (
@@ -559,29 +867,10 @@ export default function Settings() {
                             {p.name}
                           </span>
                           <span className="meta">{p.model}</span>
-                          {keys[p.id] ? <Badge tone="jade">Configured</Badge> : <Badge tone="quiet">No key</Badge>}
+                          <Badge tone="quiet">Not connected</Badge>
                         </div>
-                        <button
-                          className="btn btn--ghost btn--sm"
-                          onClick={() => setKeys((k) => ({ ...k, [p.id]: '' }))}
-                        >
-                          Replace
-                        </button>
                       </div>
                       <p className="hint">{p.note}</p>
-                      <div className="row" style={{ marginTop: 7 }}>
-                        <KeyRound size={13} style={{ color: 'var(--text-faint)' }} />
-                        <input
-                          className="input input--sm"
-                          type="password"
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder="Paste the key"
-                          value={keys[p.id] ?? ''}
-                          onChange={(e) => setKeys((k) => ({ ...k, [p.id]: e.target.value }))}
-                          aria-label={`${p.name} API key`}
-                        />
-                      </div>
                     </div>
                   ))}
                 </div>
@@ -607,6 +896,53 @@ export default function Settings() {
                   <Badge tone="quiet">No key sent to a local address</Badge>
                   <Badge tone="quiet">Vision only if the model has it</Badge>
                 </div>
+              </Panel>
+
+              <Panel title="Audiences" hint="Followers, trial fans and subscribers get their own answers">
+                <div className="stack">
+                  {(['Followers', 'Trial fans', 'Subscribers'] as const).map((name) => (
+                    <div
+                      key={name}
+                      style={{ paddingBottom: 10, borderBottom: '1px solid var(--line-soft)' }}
+                    >
+                      <div className="row row--between">
+                        <span style={{ fontSize: 13 }}>{name}</span>
+                        <div className="row">
+                          <select
+                            className="select select--sm"
+                            style={{ maxWidth: 110 }}
+                            value={audiences[name].tone}
+                            onChange={(e) =>
+                              setAudiences((a) => ({ ...a, [name]: { ...a[name], tone: e.target.value } }))
+                            }
+                            aria-label={`${name} tone`}
+                          >
+                            <option>Soft</option>
+                            <option>Warm</option>
+                            <option>Direct</option>
+                          </select>
+                          <Switch
+                            checked={audiences[name].reply}
+                            onChange={(v) =>
+                              setAudiences((a) => ({ ...a, [name]: { ...a[name], reply: v } }))
+                            }
+                          />
+                        </div>
+                      </div>
+                      <p className="hint">
+                        {name === 'Followers'
+                          ? 'No subscription yet. The AI keeps the chat free and offers nothing.'
+                          : name === 'Trial fans'
+                            ? 'Trial is running. The AI shows what a paid chat holds, with one offer.'
+                            : 'Paying fans. The AI may offer a set when the chat gives a reason.'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+                <p className="hint" style={{ marginTop: 10 }}>
+                  The split comes from Fanvue. These switches decide how this console would answer each
+                  group. The plan each fan holds sets the level; open Fans to see it. Sending is not wired.
+                </p>
               </Panel>
 
               <Panel title="Reply model" hint="Used by chat, captions and offer copy">
@@ -651,9 +987,138 @@ export default function Settings() {
                   </Field>
                 </div>
               </Panel>
+
+              <Panel title="Language and voice" hint="How the AI speaks, and in which language">
+                <Field label="Reply language" hint="The language a fan writes in wins, unless you pin one here.">
+                  <select
+                    className="select"
+                    value={ai.language}
+                    onChange={(e) => updateAi({ language: e.target.value }, `Reply language: ${e.target.value}.`)}
+                  >
+                    <option value="match">Match the fan</option>
+                    <option value="en">English</option>
+                    <option value="de">German</option>
+                    <option value="es">Spanish</option>
+                    <option value="fr">French</option>
+                    <option value="pt">Portuguese</option>
+                    <option value="it">Italian</option>
+                  </select>
+                </Field>
+                <div className="row row--between" style={{ marginTop: 10 }}>
+                  <span style={{ fontSize: 13 }}>Swear words, as the fan uses them</span>
+                  <Switch
+                    checked={ai.swear}
+                    onChange={(v) => updateAi({ swear: v }, `Swearing ${v ? 'on' : 'off'}.`)}
+                  />
+                </div>
+                <div className="row row--between" style={{ marginTop: 8 }}>
+                  <span style={{ fontSize: 13 }}>Voice notes from the voice library</span>
+                  <Switch
+                    checked={ai.voiceNotes}
+                    onChange={(v) => updateAi({ voiceNotes: v }, `Voice notes ${v ? 'on' : 'off'}.`)}
+                  />
+                </div>
+                <p className="hint" style={{ marginTop: 10 }}>
+                  {ai.voiceNotes
+                    ? 'A voice note needs a voice in the Studio library first.'
+                    : 'Off. Voice notes stay off until you add a voice in Studio.'}
+                </p>
+              </Panel>
+
+              <Panel title="Day and night" hint="A quiet window where the AI holds new replies">
+                <div className="grid grid--2">
+                  <Field label="Quiet from">
+                    <input
+                      className="input input--sm"
+                      type="time"
+                      value={ai.sleepFrom}
+                      onChange={(e) => updateAi({ sleepFrom: e.target.value }, `Quiet hours start ${e.target.value}.`)}
+                    />
+                  </Field>
+                  <Field label="Quiet to">
+                    <input
+                      className="input input--sm"
+                      type="time"
+                      value={ai.sleepTo}
+                      onChange={(e) => updateAi({ sleepTo: e.target.value }, `Quiet hours end ${e.target.value}.`)}
+                    />
+                  </Field>
+                </div>
+                <div className="row" style={{ marginTop: 10 }}>
+                  <Badge tone={inQuietHours(ai) ? 'gilt' : 'jade'}>
+                    {inQuietHours(ai) ? 'Quiet hours now' : 'Open now'}
+                  </Badge>
+                  <span className="meta">Times use this computer's clock</span>
+                </div>
+                <p className="hint" style={{ marginTop: 8 }}>
+                  Held replies go out after the window ends. Nothing is lost.
+                </p>
+              </Panel>
             </div>
 
             <div className="stack stack--lg">
+              <Panel
+                title="Behaviour"
+                hint="What the AI may do, in every chat"
+                actions={<Badge tone={ai.enabled ? 'jade' : 'quiet'}>{ai.enabled ? 'On' : 'Off'}</Badge>}
+              >
+                <div className="row row--between">
+                  <div>
+                    <div style={{ fontSize: 13 }}>Auto reply</div>
+                    <p className="hint">The master switch. Off pauses every chat at once.</p>
+                  </div>
+                  <Switch
+                    checked={ai.enabled}
+                    onChange={(v) => updateAi({ enabled: v }, `Auto reply ${v ? 'on' : 'off'}.`)}
+                  />
+                </div>
+                <hr className="rule" />
+                <Field label="Reply approval" hint="Approval holds a draft before it goes to a fan.">
+                  <Pills
+                    value={ai.approval}
+                    onChange={(v) => updateAi({ approval: v }, `Reply approval: ${v}.`)}
+                    options={[
+                      { value: 'off', label: 'No review' },
+                      { value: 'vip', label: 'Top fans' },
+                      { value: 'all', label: 'Every reply' },
+                    ]}
+                  />
+                </Field>
+                <Field label="Reply speed" hint="A tiered speed answers your best fans first.">
+                  <Pills
+                    value={ai.replySpeed}
+                    onChange={(v) => updateAi({ replySpeed: v }, `Reply speed: ${v}.`)}
+                    options={[
+                      { value: 'instant', label: 'Instant' },
+                      { value: 'human', label: 'Human' },
+                      { value: 'tiered', label: 'By tier' },
+                    ]}
+                  />
+                </Field>
+                {(
+                  [
+                    ['typing', 'Typing indicator', 'The reply takes about as long as a person would take.'],
+                    ['fanMemory', 'Fan memory', 'Remember names, likes and past purchases.'],
+                    ['vision', 'Photo understanding', 'Read the photos and videos a fan sends.'],
+                    ['autoTag', 'Auto tag the vault', 'Match media to the chat by tag.'],
+                    ['orderedSets', 'Ordered sets in parts', 'Part 1 unlocks the next part.'],
+                    ['greetings', 'Online greetings', 'Open the chat when a fan comes online.'],
+                  ] as const
+                ).map(([key, title, note]) => (
+                  <div className="row row--between" key={key} style={{ marginTop: 10 }}>
+                    <div>
+                      <div style={{ fontSize: 13 }}>{title}</div>
+                      <p className="hint">{note}</p>
+                    </div>
+                    <Switch checked={ai[key]} onChange={(v) => setBehaviour(key, v, title)} />
+                  </div>
+                ))}
+                <p className="hint" style={{ marginTop: 12 }}>
+                  These switches are saved in this browser. Sending is not wired, so a change here plans a reply and
+                  does not write one.
+                </p>
+              </Panel>
+
               <Panel title="Approval" hint="When an offer needs you before it goes out">
                 <Pills
                   value={approval}
@@ -685,14 +1150,18 @@ export default function Settings() {
                   ) : null}
                   {approval === 'all' ? (
                     <p className="hint">
-                      Every AI reply waits for a person. With 214 open chats this is a full time job, so use
-                      it for a new persona or a bad week.
+                      Every AI reply waits for a person. That takes a lot of time, so use it for a new
+                      persona or a bad week.
                     </p>
                   ) : null}
                 </div>
               </Panel>
 
-              <Panel title="Cost" hint="What the models cost, against what they earn">
+              <Panel
+                title="Cost"
+                hint="What the models cost, against what they earn"
+                actions={<Badge tone="gilt">Sample figures</Badge>}
+              >
                 <KV k="Per AI reply" v="$0.0041" />
                 <KV k="Per vision request" v="$0.0118" />
                 <KV k="Spent this month" v="$61.40" />
@@ -726,6 +1195,130 @@ export default function Settings() {
                   Giveaways, persona changes and switching the engine off always wait for you.
                 </p>
               </Panel>
+
+              <Panel title="Limits" hint="The price floor and the daily cap">
+                <div className="grid grid--2">
+                  <Field label="Lowest PPV price" hint="The AI never offers below this figure.">
+                    <div className="row" style={{ gap: 6 }}>
+                      <span className="meta">$</span>
+                      <NumberInput
+                        label="Lowest PPV price"
+                        min={1}
+                        value={ai.ppvFloor}
+                        onCommit={(ppvFloor) => updateAi({ ppvFloor }, `Lowest PPV price $${ppvFloor}.`)}
+                      />
+                    </div>
+                  </Field>
+                  <Field label="Fan daily budget" hint="Credits one fan may cost in a day.">
+                    <NumberInput
+                      label="Fan daily budget"
+                      min={1}
+                      value={ai.fanDailyBudget}
+                      onCommit={(fanDailyBudget) =>
+                        updateAi({ fanDailyBudget }, `Fan daily budget ${fanDailyBudget} credits.`)
+                      }
+                    />
+                  </Field>
+                </div>
+                <p className="hint">
+                  When a fan reaches the budget, the AI sends one polite sign-off line and stops for the day.
+                </p>
+              </Panel>
+
+              <Panel
+                title="If/then rules"
+                hint="Plain rules the AI follows before it writes"
+                actions={<Badge tone="quiet">{ai.rules.length} rules</Badge>}
+              >
+                <div className="stack stack--sm">
+                  {ai.rules.map((rule) => (
+                    <div
+                      key={rule.id}
+                      className="row row--between"
+                      style={{ gap: 10, padding: '6px 0', borderBottom: '1px solid var(--line-soft)' }}
+                    >
+                      <div style={{ fontSize: 12.5 }}>
+                        <b>If</b> {rule.when} <b>then</b> {rule.then}
+                      </div>
+                      <div className="row">
+                        <Switch
+                          checked={rule.on}
+                          onChange={(v) =>
+                            updateAi(
+                              {
+                                rules: ai.rules.map((r) => (r.id === rule.id ? { ...r, on: v } : r)),
+                              },
+                              `Rule ${v ? 'on' : 'off'}: ${rule.when}.`,
+                            )
+                          }
+                        />
+                        <Btn
+                          size="sm"
+                          variant="danger"
+                          onClick={() =>
+                            updateAi(
+                              { rules: ai.rules.filter((r) => r.id !== rule.id) },
+                              `Rule removed: ${rule.when}.`,
+                            )
+                          }
+                        >
+                          Remove
+                        </Btn>
+                      </div>
+                    </div>
+                  ))}
+                  {ai.rules.length === 0 ? (
+                    <p className="hint" style={{ margin: 0 }}>
+                      No rules yet. Add one below, or ask Your AI to make it.
+                    </p>
+                  ) : null}
+                </div>
+                <div className="row" style={{ marginTop: 12, gap: 8, flexWrap: 'wrap' }}>
+                  <input
+                    className="input input--sm"
+                    placeholder="When a fan asks for a call"
+                    value={ruleWhen}
+                    onChange={(e) => setRuleWhen(e.target.value)}
+                    aria-label="Rule condition"
+                  />
+                  <input
+                    className="input input--sm"
+                    placeholder="Then say no and pause"
+                    value={ruleThen}
+                    onChange={(e) => setRuleThen(e.target.value)}
+                    aria-label="Rule action"
+                  />
+                  <Btn
+                    size="sm"
+                    variant="line"
+                    disabled={!ruleWhen.trim() || !ruleThen.trim()}
+                    onClick={() => {
+                      const when = ruleWhen.trim()
+                      const then = ruleThen.trim()
+                      updateAi(
+                        { rules: [...ai.rules, { id: `r${Date.now()}`, when, then, on: true }] },
+                        `Rule added: ${when}.`,
+                      )
+                      setRuleWhen('')
+                      setRuleThen('')
+                    }}
+                  >
+                    Add rule
+                  </Btn>
+                </div>
+              </Panel>
+
+              <Panel title="Plan" hint="Seats, credits and what Fanvue bills">
+                <KV k="Connected seats" v={String(accounts?.count ?? 0)} />
+                <KV k="Plan" v="not set in this build" />
+                <KV k="Included credits" v="not read" />
+                <div className="row" style={{ marginTop: 10 }}>
+                  <Btn size="sm" variant="line" onClick={() => go('plan')}>
+                    Open Plan
+                  </Btn>
+                  <span className="meta">Plans and credits are billed on Fanvue</span>
+                </div>
+              </Panel>
             </div>
           </div>
         ) : null}
@@ -736,23 +1329,17 @@ export default function Settings() {
               <Panel
                 title="Telegram"
                 hint="The fastest way to reach you when a chat needs a person"
-                actions={<Badge tone={telegram ? 'jade' : 'quiet'}>{telegram ? 'Connected' : 'Not connected'}</Badge>}
+                actions={<Badge tone="quiet">Not connected</Badge>}
               >
                 <div className="row row--between">
                   <div>
-                    <div style={{ fontSize: 13 }}>@mira_alerts</div>
+                    <div style={{ fontSize: 13 }}>Telegram bot</div>
                     <p className="hint">Sale and review messages. Media is never sent to Telegram.</p>
                   </div>
-                  <Btn variant={telegram ? 'line' : 'primary'} size="sm" onClick={() => setTelegram((v) => !v)}>
-                    {telegram ? 'Disconnect' : 'Connect Telegram'}
+                  <Btn variant="line" size="sm" disabled>
+                    Not available yet
                   </Btn>
                 </div>
-                {telegram ? (
-                  <div className="alert" style={{ marginTop: 12 }}>
-                    <Check size={14} style={{ color: 'var(--jade)' }} />
-                    <span>Test message sent. You will get one message for each event you switch on below.</span>
-                  </div>
-                ) : null}
               </Panel>
 
               <Panel title="Email" hint="Digest first, single events by request">
@@ -803,7 +1390,11 @@ export default function Settings() {
             </div>
 
             <div className="stack stack--lg">
-              <Panel title="Nudges" hint="Missed approvals and quiet revenue, bundled">
+              <Panel
+                title="Nudges"
+                hint="Missed approvals and quiet revenue, bundled"
+                actions={<Badge tone="gilt">Sample figures</Badge>}
+              >
                 <div className="row row--between">
                   <span style={{ fontSize: 13 }}>Email cap</span>
                   <span className="num" style={{ color: 'var(--gilt)' }}>
@@ -823,11 +1414,11 @@ export default function Settings() {
                 <hr className="rule" />
                 <div className="row row--between">
                   <span style={{ fontSize: 13 }}>Quiet after 4 hours without a sale</span>
-                  <Switch checked onChange={() => {}} label="" />
+                  <Switch checked disabled onChange={() => {}} label="" />
                 </div>
                 <div className="row row--between" style={{ marginTop: 8 }}>
                   <span style={{ fontSize: 13 }}>Review still waiting after 30 minutes</span>
-                  <Switch checked onChange={() => {}} label="" />
+                  <Switch checked disabled onChange={() => {}} label="" />
                 </div>
               </Panel>
 
@@ -915,7 +1506,7 @@ export default function Settings() {
                   </div>
                 ) : null}
                 <p className="hint" style={{ marginTop: 10 }}>
-                  One chat in the inbox is already held for this reason. You will find it under 'needs you'.
+                  This takes effect when sending is wired. Nothing is sent to fans today.
                 </p>
               </Panel>
 
@@ -967,39 +1558,34 @@ export default function Settings() {
             </div>
 
             <div className="stack stack--lg">
-              <Panel title="Listing readiness" hint="What the Fanvue App Store checks">
+              <Panel title="Listing readiness" hint="What is left before an App Store listing">
                 <CheckRow
-                  state="done"
+                  state="todo"
                   title="Hosted site with HTTPS"
-                  body="backstage.app, with privacy policy, terms, data deletion and support pages."
+                  body="Not set up. A listing needs a hosted site with privacy policy, terms, data deletion and support pages."
                 />
                 <CheckRow
-                  state="done"
+                  state="warn"
                   title="Minimal permissions"
-                  body="Four scopes only. Reviewer login uses a test account."
+                  body={`The app asks for ${fanvue?.requested.length ?? DEFAULT_SCOPES.length} scopes, including write access it does not use yet. Trim the list before review.`}
                 />
                 <CheckRow
-                  state="done"
+                  state="todo"
                   title="Fanvue payments for paid features"
-                  body="Every unlock and PPV charge goes through Fanvue. Nothing is billed outside it."
+                  body="No paid feature is built yet. Any paid feature must be billed through Fanvue."
                 />
                 <CheckRow
                   state="warn"
                   title="Builder SDK session recording"
                   body="Required for on-platform apps by 8 January 2027. Not switched on yet."
                   action={
-                    <Badge tone="gilt">28 days</Badge>
+                    <Badge tone="gilt">{sdkDays > 0 ? `${sdkDays} days` : 'Past due'}</Badge>
                   }
                 />
                 <CheckRow
-                  state="warn"
+                  state="todo"
                   title="Reviewer access"
-                  body="Test login exists, but the account has no sample storefront item yet."
-                  action={
-                    <Btn size="sm" variant="line">
-                      Add sample
-                    </Btn>
-                  }
+                  body="Set up a test login with a sample storefront item for the reviewer."
                 />
               </Panel>
 
@@ -1018,15 +1604,9 @@ export default function Settings() {
                 </div>
                 <hr className="rule" />
                 <p className="hint">
-                  Fan memory and order codes stay in this app's database. Deleting a fan removes their
-                  memory and notes.
+                  Saved chats stay on this computer. Clear stored data, on the Accounts tab, deletes
+                  them.
                 </p>
-                <div className="row" style={{ marginTop: 10 }}>
-                  <Link2 size={13} style={{ color: 'var(--text-faint)' }} />
-                  <Btn size="sm" variant="danger">
-                    Delete fan data
-                  </Btn>
-                </div>
               </Panel>
             </div>
           </div>
@@ -1171,9 +1751,9 @@ export default function Settings() {
                 >
                   <textarea
                     className="textarea"
-                    defaultValue={
-                      'I set {{item}} aside for you. Code {{code}} holds it for 24 hours, {{price}}. Do not make me wait.'
-                    }
+                    value={template}
+                    maxLength={500}
+                    onChange={(e) => setTemplate(e.target.value)}
                   />
                 </Field>
                 <div className="row" style={{ marginTop: 8 }}>
@@ -1202,7 +1782,7 @@ export default function Settings() {
               <Panel title="Simple and Advanced" hint="Advanced shows pacing, guards and per-fan overrides">
                 <div className="row row--between">
                   <span style={{ fontSize: 13 }}>Advanced view</span>
-                  <Switch checked onChange={() => {}} />
+                  <Switch checked disabled onChange={() => {}} />
                 </div>
                 <p className="hint" style={{ marginTop: 8 }}>
                   Simple hides everything that is already at a good default. It does not change any of them.
@@ -1212,14 +1792,17 @@ export default function Settings() {
           </div>
         ) : null}
 
-        <p className="hint">Settings are saved locally in this prototype. No Fanvue account is changed.</p>
+        <p className="hint">
+          The connection, the team, the data folder and the sync are saved on this machine. No Fanvue
+          account is changed.
+        </p>
       </div>
 
       <Modal
         open={disconnectOpen}
         onClose={() => setDisconnectOpen(false)}
         title="Disconnect Fanvue?"
-        hint="The reply engine and posting stop at once."
+        hint="The console stops reading this account at once."
         footer={
           <>
             <Btn onClick={() => setDisconnectOpen(false)}>Keep connection</Btn>
@@ -1228,7 +1811,12 @@ export default function Settings() {
               onClick={() => {
                 setDisconnectOpen(false)
                 setTest('idle')
-                void fetch('/api/auth/disconnect', { method: 'POST' }).finally(() => void reloadFanvue())
+                void fetch('/api/auth/disconnect', { method: 'POST' }).finally(() => {
+                  announceAccountChange()
+                  void reloadFanvue()
+                  void loadStore()
+                  void loadAccounts()
+                })
               }}
             >
               Disconnect
@@ -1237,8 +1825,8 @@ export default function Settings() {
         }
       >
         <p className="hint" style={{ color: 'var(--text-dim)' }}>
-          Chats and sales history stay in this app. Nothing is deleted on Fanvue. Scheduled posts will
-          not send while the account is disconnected.
+          The copy of this account's chats saved on this computer is deleted. Nothing is deleted on
+          Fanvue.
         </p>
       </Modal>
     </div>

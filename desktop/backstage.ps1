@@ -108,6 +108,40 @@ function Open-AppWindow {
 
 # --------------------------------------------------------- one copy only ---
 
+# A start must end the copy that is already here. The tray app is a hidden
+# PowerShell process, and the server is a node process under it. Kill both
+# before this copy makes a tray of its own. Without this step each start adds
+# a tray icon and a server next to the old ones.
+function Stop-EarlierCopies {
+  $killed = $false
+
+  try {
+    foreach ($proc in Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" -ErrorAction SilentlyContinue) {
+      if ($proc.ProcessId -eq $PID) { continue }
+      if ($proc.CommandLine -and $proc.CommandLine -match 'backstage\.ps1' -and $proc.CommandLine -match '-File') {
+        & taskkill /PID $proc.ProcessId /T /F 2>$null | Out-Null
+        $killed = $true
+      }
+    }
+  } catch { }
+
+  # The server may outlive its tray. Kill what holds the port as well.
+  try {
+    foreach ($line in (& netstat -ano | Select-String ":$Port\s" | Select-String 'LISTENING')) {
+      $procId = ($line.ToString().Trim() -split '\s+')[-1]
+      if ($procId -match '^\d+$') {
+        & taskkill /PID $procId /T /F 2>$null | Out-Null
+        $killed = $true
+      }
+    }
+  } catch { }
+
+  # Let Windows free the port and the tray icon before this copy starts.
+  if ($killed) { Start-Sleep -Milliseconds 900 }
+}
+
+Stop-EarlierCopies
+
 $mutex = New-Object System.Threading.Mutex($false, 'Local\BackstageTrayApp')
 if (-not $mutex.WaitOne(0)) {
   # Backstage is already in the tray. Show the window and leave this copy.

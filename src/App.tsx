@@ -1,18 +1,25 @@
-import { useState } from 'react'
+import { lazy, Suspense } from 'react'
 import {
   AlertTriangle,
   Bell,
+  CalendarClock,
   CalendarDays,
+  Camera,
   Check,
+  CheckCheck,
+  CreditCard,
   Feather,
   FlaskConical,
+  Gem,
   Image as ImageIcon,
   LayoutDashboard,
+  Link2,
   ListChecks,
   MessagesSquare,
   Moon,
   Send,
   Settings as SettingsIcon,
+  Sparkles,
   Store,
   Sun,
   Ticket,
@@ -23,22 +30,32 @@ import {
 import { Avatar, Badge, Switch } from './components/ui'
 import { useFanvueAuth } from './auth'
 import { useTheme } from './theme'
+import { useAiSettings } from './autopilot'
 import { clockTime, useLive, type ChatList, type PostList } from './live'
 import { useRoute, go, type RouteKey } from './nav'
 
 import Overview from './views/Overview'
-import Inbox from './views/Inbox'
-import Fans from './views/Fans'
-import Posting from './views/Posting'
-import Vault from './views/Vault'
-import Storefront from './views/Storefront'
-import Campaigns from './views/Campaigns'
-import Sales from './views/Sales'
-import Playground from './views/Playground'
-import Persona from './views/Persona'
-import Analytics from './views/Analytics'
-import Settings from './views/Settings'
-import Coverage from './views/Coverage'
+
+/* The first screen loads with the app. The others load when they are opened. */
+const Inbox = lazy(() => import('./views/Inbox'))
+const Fans = lazy(() => import('./views/Fans'))
+const Posting = lazy(() => import('./views/Posting'))
+const Vault = lazy(() => import('./views/Vault'))
+const Storefront = lazy(() => import('./views/Storefront'))
+const Campaigns = lazy(() => import('./views/Campaigns'))
+const Sales = lazy(() => import('./views/Sales'))
+const Playground = lazy(() => import('./views/Playground'))
+const Persona = lazy(() => import('./views/Persona'))
+const Analytics = lazy(() => import('./views/Analytics'))
+const Settings = lazy(() => import('./views/Settings'))
+const Coverage = lazy(() => import('./views/Coverage'))
+const Links = lazy(() => import('./views/Links'))
+const YourAI = lazy(() => import('./views/YourAI'))
+const Approvals = lazy(() => import('./views/Approvals'))
+const Rankd = lazy(() => import('./views/Rankd'))
+const Planner = lazy(() => import('./views/Planner'))
+const Studio = lazy(() => import('./views/Studio'))
+const Plan = lazy(() => import('./views/Plan'))
 
 type Item = { key: RouteKey; label: string; icon: typeof Store; count?: number }
 
@@ -49,6 +66,15 @@ const NAV: { group: string; items: Item[] }[] = [
       { key: 'overview', label: 'Overview', icon: LayoutDashboard },
       { key: 'inbox', label: 'Inbox', icon: MessagesSquare },
       { key: 'fans', label: 'Fans', icon: Users },
+      { key: 'rankd', label: 'Rankd', icon: Gem },
+    ],
+  },
+  {
+    group: 'AI',
+    items: [
+      { key: 'yourai', label: 'Your AI', icon: Sparkles },
+      { key: 'approvals', label: 'Approvals', icon: CheckCheck },
+      { key: 'playground', label: 'Playground', icon: FlaskConical },
     ],
   },
   {
@@ -56,7 +82,9 @@ const NAV: { group: string; items: Item[] }[] = [
     items: [
       { key: 'posting', label: 'Posting', icon: CalendarDays },
       { key: 'vault', label: 'Vault', icon: ImageIcon },
+      { key: 'studio', label: 'Studio', icon: Camera },
       { key: 'storefront', label: 'Storefront', icon: Store },
+      { key: 'links', label: 'Links', icon: Link2 },
     ],
   },
   {
@@ -64,11 +92,22 @@ const NAV: { group: string; items: Item[] }[] = [
     items: [
       { key: 'campaigns', label: 'Campaigns', icon: Send },
       { key: 'sales', label: 'Offers', icon: Ticket },
-      { key: 'playground', label: 'Playground', icon: FlaskConical },
     ],
   },
-  { group: 'Character', items: [{ key: 'persona', label: 'Persona', icon: Feather }] },
-  { group: 'Numbers', items: [{ key: 'analytics', label: 'Analytics', icon: TrendingUp }] },
+  {
+    group: 'Character',
+    items: [
+      { key: 'persona', label: 'Persona', icon: Feather },
+      { key: 'planner', label: 'Life Planner', icon: CalendarClock },
+    ],
+  },
+  {
+    group: 'Numbers',
+    items: [
+      { key: 'analytics', label: 'Analytics', icon: TrendingUp },
+      { key: 'plan', label: 'Plan', icon: CreditCard },
+    ],
+  },
   {
     group: 'Set up',
     items: [
@@ -78,7 +117,7 @@ const NAV: { group: string; items: Item[] }[] = [
   },
 ]
 
-const VIEWS: Record<RouteKey, () => React.ReactElement> = {
+const VIEWS: Record<RouteKey, React.ComponentType> = {
   overview: Overview,
   inbox: Inbox,
   fans: Fans,
@@ -92,6 +131,13 @@ const VIEWS: Record<RouteKey, () => React.ReactElement> = {
   analytics: Analytics,
   settings: Settings,
   coverage: Coverage,
+  links: Links,
+  yourai: YourAI,
+  approvals: Approvals,
+  rankd: Rankd,
+  planner: Planner,
+  studio: Studio,
+  plan: Plan,
 }
 
 const LABELS: Record<RouteKey, string> = Object.fromEntries(
@@ -100,11 +146,17 @@ const LABELS: Record<RouteKey, string> = Object.fromEntries(
 
 /* Screens that read the connected Fanvue account. The other screens have no
    Fanvue source yet, so they say their figures are samples. */
-const LIVE_ROUTES = new Set<RouteKey>(['inbox', 'fans', 'vault', 'storefront', 'settings'])
+const LIVE_ROUTES = new Set<RouteKey>(['inbox', 'fans', 'rankd', 'vault', 'storefront', 'settings'])
+
+/* Screens that show this console's own switches and files. They hold no
+   Fanvue figures, so they are neither live nor sample. */
+const LOCAL_ROUTES = new Set<RouteKey>(['yourai', 'approvals', 'planner', 'plan', 'coverage', 'links'])
 
 export default function App() {
   const [route] = useRoute()
-  const [autopilot, setAutopilot] = useState(true)
+  const { settings: ai, update: updateAi } = useAiSettings()
+  const autopilot = ai.enabled
+  const setAutopilot = (enabled: boolean) => updateAi({ enabled }, `Auto reply ${enabled ? 'on' : 'off'}.`)
   const { light, setTheme } = useTheme()
   const { state: fanvue, error: fanvueError } = useFanvueAuth()
   const View = VIEWS[route]
@@ -199,6 +251,8 @@ export default function App() {
           <div className="topbar__right">
             {LIVE_ROUTES.has(route) ? (
               <Badge tone="jade">Live from Fanvue</Badge>
+            ) : LOCAL_ROUTES.has(route) ? (
+              <Badge tone="quiet">Local settings</Badge>
             ) : (
               <Badge tone="gilt">Sample figures</Badge>
             )}
@@ -261,7 +315,9 @@ export default function App() {
           </button>
         </div>
 
-        <View />
+        <Suspense fallback={<div className="page meta">Loading…</div>}>
+          <View />
+        </Suspense>
       </div>
     </div>
   )

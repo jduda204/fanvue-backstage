@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, type ReactNode, useState } from 'react'
 import { Check, Lock, X } from 'lucide-react'
 
 /* ------------------------------------------------------------------
@@ -235,6 +235,52 @@ export function Field({
       {children}
       {hint ? <p className="hint">{hint}</p> : null}
     </div>
+  )
+}
+
+/* A number box that saves when you leave it or press Enter. Saving on every
+   key would turn an empty box into the minimum while you are still typing. */
+export function NumberInput({
+  value,
+  min,
+  step = 1,
+  onCommit,
+  label,
+  width,
+}: {
+  value: number
+  min: number
+  step?: number
+  onCommit: (value: number) => void
+  label: string
+  width?: number
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+
+  const commit = () => {
+    if (draft === null) return
+    setDraft(null)
+    const typed = Number(draft)
+    if (!draft.trim() || !Number.isFinite(typed)) return
+    const next = Math.max(min, Math.round(typed))
+    if (next !== value) onCommit(next)
+  }
+
+  return (
+    <input
+      className="input input--sm"
+      type="number"
+      min={min}
+      step={step}
+      style={width ? { width } : undefined}
+      value={draft ?? String(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit()
+      }}
+      aria-label={label}
+    />
   )
 }
 

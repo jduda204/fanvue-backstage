@@ -4,8 +4,18 @@ dist/
 .env.local
 .fanvue-session.json
 .backstage-data.json
+.backstage-settings.json
 desktop/backstage.ico
 *.log
 .DS_Store
 .cloud-attachments/
 .freebuff/
+.fanvue-session.json.*
+.backstage-data.json.*
+.backstage-settings.json.*
+
+# Screenshots can show real fan names and messages
+shots/
+
+# Local backup archives
+*.tar.gz

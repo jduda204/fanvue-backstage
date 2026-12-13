@@ -4,6 +4,7 @@
    ApiFailure with a sentence the screen can show as it is. */
 
 import { useCallback, useEffect, useState } from 'react'
+import { useAccountEpoch } from './auth'
 
 export type ApiFailure = {
   status: number
@@ -53,45 +54,80 @@ export async function apiGet<T>(path: string): Promise<T> {
   return body as T
 }
 
+export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError({
+      status: 0,
+      code: 'offline',
+      message: 'The local API server is not running. Start it with npm run api.',
+    })
+  }
+
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new ApiError({
+      status: res.status,
+      code: data?.error || 'request_failed',
+      message: data?.message || `The API server answered with status ${res.status}.`,
+      scope: data?.scope,
+      url: data?.url,
+    })
+  }
+  return data as T
+}
+
 /* One live read. A null path skips the call, so a screen can wait for the
-   connection before it asks for anything. */
+   connection before it asks for anything.
+
+   An answer is shown only for the path and account it was asked for. Opening
+   another chat or switching account never shows the last one's data under the
+   new name, while a reload keeps the current rows on screen. */
 export function useLive<T>(path: string | null) {
-  const [data, setData] = useState<T | null>(null)
-  const [error, setError] = useState<ApiError | null>(null)
-  const [loading, setLoading] = useState(Boolean(path))
+  const account = useAccountEpoch()
+  const key = path ? `${account} ${path}` : null
+  const [answer, setAnswer] = useState<{ key: string; data: T | null; error: ApiError | null } | null>(null)
+  const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
 
   const reload = useCallback(() => setTick((n) => n + 1), [])
 
   useEffect(() => {
-    if (!path) {
-      setData(null)
-      setError(null)
-      setLoading(false)
-      return
-    }
+    if (!path || !key) return
     let live = true
-    setLoading(true)
+    setBusy(true)
     apiGet<T>(path)
-      .then((next) => {
-        if (!live) return
-        setData(next)
-        setError(null)
+      .then((data) => {
+        if (live) setAnswer({ key, data, error: null })
       })
       .catch((err: unknown) => {
         if (!live) return
-        setData(null)
-        setError(err instanceof ApiError ? err : new ApiError({ status: 0, code: 'unknown', message: String(err) }))
+        const error =
+          err instanceof ApiError ? err : new ApiError({ status: 0, code: 'unknown', message: String(err) })
+        setAnswer({ key, data: null, error })
       })
       .finally(() => {
-        if (live) setLoading(false)
+        if (live) setBusy(false)
       })
     return () => {
       live = false
     }
-  }, [path, tick])
+  }, [path, key, tick])
 
-  return { data, error, loading, reload }
+  const current = answer && answer.key === key ? answer : null
+
+  return {
+    data: current?.data ?? null,
+    error: current?.error ?? null,
+    loading: key !== null && (busy || !current),
+    reload,
+  }
 }
 
 /* ---------------- shapes the Fanvue API returns ---------------- */
@@ -147,14 +183,54 @@ export type StoreCounts = {
   media: number
   posts: number
   folders: number
+  subscribers?: number
+}
+
+export type StoreLocation = {
+  file: string
+  name: string
+  dir: string | null
+  defaultFile: string
+}
+
+export type StoreSync = {
+  syncing: boolean
+  lastSync: string | null
+  lastError: string | null
+  counts: StoreCounts | null
+  auto: boolean
+  minutes: number
 }
 
 export type StoreSummary = {
   file: string
   exists: boolean
   connectedAccount: { uuid?: string | null; name: string | null; handle: string | null } | null
+  location?: StoreLocation
+  sync?: StoreSync
   current: { name: string | null; handle: string | null; updatedAt: string | null; counts: StoreCounts } | null
   accounts: { name: string | null; handle: string | null; updatedAt: string | null; counts: StoreCounts }[]
+}
+
+/* One Fanvue account this install holds. Seat 1 is the one that connected
+   first; the active seat is the one every screen reads. */
+export type ConnectedAccount = {
+  key: string
+  uuid: string | null
+  name: string | null
+  handle: string | null
+  addedAt: string | null
+  expiresInSeconds: number
+  scopes: string[]
+  active: boolean
+  primary: boolean
+}
+
+export type AccountsBody = {
+  accounts: ConnectedAccount[]
+  activeKey: string | null
+  primaryKey: string | null
+  count: number
 }
 
 export type MediaItem = {
