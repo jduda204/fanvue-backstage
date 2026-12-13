@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { Avatar, Badge, Switch } from './components/ui'
 import { useFanvueAuth } from './auth'
+import { useTheme } from './theme'
 import { creator, threads } from './data'
 import { useRoute, go, type RouteKey } from './nav'
 
@@ -100,15 +101,13 @@ const LABELS: Record<RouteKey, string> = Object.fromEntries(
 export default function App() {
   const [route] = useRoute()
   const [autopilot, setAutopilot] = useState(true)
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const { light, setTheme } = useTheme()
   const { state: fanvue, error: fanvueError } = useFanvueAuth()
   const View = VIEWS[route]
 
-  const flipTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark'
-    setTheme(next)
-    document.documentElement.dataset.theme = next
-  }
+  /* The top bar button swaps the plain light and dark themes. The rest are in
+     Settings → Appearance. */
+  const flipTheme = () => setTheme(light ? 'noir' : 'ivory')
 
   return (
     <div className="shell">
@@ -177,7 +176,7 @@ export default function App() {
               <Badge tone="quiet">Manual</Badge>
             )}
             <button className="btn btn--ghost btn--icon" onClick={flipTheme} aria-label="Switch colour theme">
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              {light ? <Moon size={15} /> : <Sun size={15} />}
             </button>
             <button className="btn btn--ghost btn--icon" aria-label="Notifications" onClick={() => go('inbox')}>
               <Bell size={15} />

@@ -41,6 +41,7 @@ import {
   type PostList,
 } from '../live'
 import { go } from '../nav'
+import { useStoreUrl } from '../prefs'
 
 type StyleId = 'locked' | 'full' | 'splash' | 'polaroid' | 'veil'
 
@@ -140,7 +141,9 @@ export default function Storefront() {
   const profile = auth?.profile ?? null
   const handle = profile?.handle ?? null
   const displayName = profile?.name ?? handle ?? 'Your Fanvue profile'
-  const shopUrl = handle ? `https://www.fanvue.com/${handle}` : null
+  /* A link set in Settings wins. Without one, the Fanvue profile link is used. */
+  const { url: savedStoreUrl } = useStoreUrl()
+  const shopUrl = savedStoreUrl || (handle ? `https://www.fanvue.com/${handle}` : null)
 
   const mediaByUuid = useMemo(() => {
     const map = new Map<string, MediaItem>()

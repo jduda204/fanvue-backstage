@@ -25,6 +25,8 @@ import {
 } from '../components/ui'
 import { DEFAULT_SCOPES, useFanvueAuth } from '../auth'
 import { creator } from '../data'
+import { THEMES, useTheme } from '../theme'
+import { checkStoreUrl, saveStoreUrl, useStoreUrl } from '../prefs'
 
 type TabKey = 'accounts' | 'ai' | 'alerts' | 'safety' | 'brand'
 type Approval = 'auto' | 'threshold' | 'all'
@@ -84,7 +86,11 @@ export default function Settings() {
   const { state: fanvue, error: fanvueError, reload: reloadFanvue } = useFanvueAuth()
   const [test, setTest] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle')
   const [mainAccount, setMainAccount] = useState('miravale')
-  const [dark, setDark] = useState(document.documentElement.dataset.theme !== 'light')
+  const { theme, setTheme } = useTheme()
+  const { url: storeUrl } = useStoreUrl()
+  const [storeDraft, setStoreDraft] = useState(storeUrl)
+  const [storeError, setStoreError] = useState<string | null>(null)
+  const [storeSaved, setStoreSaved] = useState(false)
   const [invite, setInvite] = useState('')
   const [team, setTeam] = useState(teamSeed)
   const [disconnectOpen, setDisconnectOpen] = useState(false)
@@ -143,13 +149,18 @@ export default function Settings() {
     }
   }
 
-  const flipDark = (v: boolean) => {
-    setDark(v)
-    document.documentElement.dataset.theme = v ? 'dark' : 'light'
+  /* Keeps the store link valid before it is saved. */
+  const saveStore = () => {
+    const problem = checkStoreUrl(storeDraft)
+    setStoreError(problem)
+    if (problem) return
+    saveStoreUrl(storeDraft)
+    setStoreSaved(true)
+    window.setTimeout(() => setStoreSaved(false), 2000)
   }
 
   const copyLink = () => {
-    navigator.clipboard?.writeText('https://backstage.app/shop/miravale').catch(() => {})
+    navigator.clipboard?.writeText(storeUrl).catch(() => {})
     setCopied(true)
     window.setTimeout(() => setCopied(false), 2000)
   }
@@ -409,14 +420,85 @@ export default function Settings() {
                 </p>
               </Panel>
 
-              <Panel title="Appearance" hint="The same switch as the top bar, kept here too">
-                <div className="row row--between">
-                  <span style={{ fontSize: 13 }}>Dark mode</span>
-                  <Switch checked={dark} onChange={flipDark} />
+              <Panel title="Appearance" hint="The colour theme of this console">
+                <div className="row row--wrap" style={{ gap: 8 }}>
+                  {THEMES.map((t) => {
+                    const on = theme === t.id
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTheme(t.id)}
+                        aria-pressed={on}
+                        title={t.note}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '7px 11px',
+                          borderRadius: 999,
+                          cursor: 'pointer',
+                          font: 'inherit',
+                          fontSize: 12.5,
+                          background: t.swatch[0],
+                          color: t.swatch[1],
+                          border: on ? '1px solid currentColor' : '1px solid var(--line)',
+                        }}
+                      >
+                        <span
+                          style={{
+                            width: 9,
+                            height: 9,
+                            borderRadius: 999,
+                            background: t.swatch[2],
+                            boxShadow: on ? '0 0 0 2px rgba(255,255,255,0.25)' : 'none',
+                          }}
+                        />
+                        {t.name}
+                      </button>
+                    )
+                  })}
                 </div>
-                <p className="hint" style={{ marginTop: 8 }}>
-                  Light mode is not a separate theme: the same colours, with the paper and ink reversed.
+                <p className="hint" style={{ marginTop: 10 }}>
+                  {THEMES.find((t) => t.id === theme)?.note}. The choice is saved in this browser, and the top
+                  bar button swaps Ivory and Noir.
                 </p>
+              </Panel>
+
+              <Panel title="Store link" hint="The public address of your store">
+                <Field
+                  label="Store URL"
+                  hint="The Storefront screen opens this link. Leave it empty to use your Fanvue profile link."
+                >
+                  <div className="row" style={{ gap: 8 }}>
+                    <input
+                      className="input"
+                      placeholder="https://www.fanvue.com/yourhandle"
+                      value={storeDraft}
+                      onChange={(e) => {
+                        setStoreDraft(e.target.value)
+                        setStoreError(null)
+                        setStoreSaved(false)
+                      }}
+                    />
+                    <Btn size="sm" onClick={saveStore}>
+                      Save
+                    </Btn>
+                  </div>
+                </Field>
+                {storeError ? (
+                  <p className="hint" style={{ color: 'var(--rouge)', marginTop: 8 }}>
+                    {storeError}
+                  </p>
+                ) : storeSaved ? (
+                  <p className="row" style={{ color: 'var(--jade)', marginTop: 8, gap: 5 }}>
+                    <Check size={13} /> Saved. The Storefront uses this link.
+                  </p>
+                ) : (
+                  <p className="hint" style={{ marginTop: 8 }}>
+                    {storeUrl ? `Saved: ${storeUrl}` : 'No store link saved yet.'}
+                  </p>
+                )}
               </Panel>
 
               <Panel title="Helper" hint="Talks you through what is blocked">

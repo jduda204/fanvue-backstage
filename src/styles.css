@@ -30,6 +30,8 @@
   --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
+/* Ivory is the light theme. "light" stays as an old alias. */
+html[data-theme='ivory'],
 html[data-theme='light'] {
   --ink-900: #f2eeec;
   --ink-850: #f8f5f3;
@@ -48,6 +50,69 @@ html[data-theme='light'] {
   --gilt-wash: rgba(154, 112, 40, 0.1);
   --jade: #357a5f;
   --jade-wash: rgba(53, 122, 95, 0.1);
+}
+
+/* Wine dark: the ink turns red, the paper stays warm. */
+html[data-theme='rouge'] {
+  --ink-900: #160b0f;
+  --ink-850: #1b0d12;
+  --ink-800: #221016;
+  --ink-750: #2a141b;
+  --ink-700: #331920;
+  --line: #43303a;
+  --line-soft: #38262e;
+  --text: #f7edeb;
+  --text-dim: #c6b0b3;
+  --text-faint: #9a858a;
+  --rouge: #f0727a;
+  --rouge-ink: #2a1218;
+  --rouge-wash: rgba(240, 114, 122, 0.16);
+  --gilt: #e8c38a;
+  --gilt-wash: rgba(232, 195, 138, 0.13);
+  --jade: #86c9ab;
+  --jade-wash: rgba(134, 201, 171, 0.12);
+}
+
+/* Forest dark: green ink, pale mint text. */
+html[data-theme='jade'] {
+  --ink-900: #0b1411;
+  --ink-850: #0f1916;
+  --ink-800: #13201b;
+  --ink-750: #182721;
+  --ink-700: #1e3029;
+  --line: #2c443a;
+  --line-soft: #243830;
+  --text: #eaf3ee;
+  --text-dim: #a9c0b5;
+  --text-faint: #7f968c;
+  --rouge: #e88a86;
+  --rouge-ink: #2a1218;
+  --rouge-wash: rgba(232, 138, 134, 0.13);
+  --gilt: #dcc08a;
+  --gilt-wash: rgba(220, 192, 138, 0.12);
+  --jade: #8fd6b4;
+  --jade-wash: rgba(143, 214, 180, 0.14);
+}
+
+/* Sepia dark: brown ink, gold text. */
+html[data-theme='gilt'] {
+  --ink-900: #15110b;
+  --ink-850: #1a150d;
+  --ink-800: #201a11;
+  --ink-750: #282015;
+  --ink-700: #312719;
+  --line: #42351f;
+  --line-soft: #372c1b;
+  --text: #f5eee0;
+  --text-dim: #c6b89c;
+  --text-faint: #9b8d74;
+  --rouge: #e08a6a;
+  --rouge-ink: #2a1710;
+  --rouge-wash: rgba(224, 138, 106, 0.14);
+  --gilt: #e6c581;
+  --gilt-wash: rgba(230, 197, 129, 0.14);
+  --jade: #9ec9a0;
+  --jade-wash: rgba(158, 201, 160, 0.12);
 }
 
 * {
