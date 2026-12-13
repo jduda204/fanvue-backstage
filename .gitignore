@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+.env.local
+.fanvue-session.json
+desktop/backstage.ico
+*.log
+.DS_Store
+.cloud-attachments/
+.freebuff/

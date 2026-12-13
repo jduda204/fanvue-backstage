@@ -1,0 +1,231 @@
+import { useState } from 'react'
+import {
+  AlertTriangle,
+  Bell,
+  CalendarDays,
+  Check,
+  Feather,
+  FlaskConical,
+  Image as ImageIcon,
+  LayoutDashboard,
+  ListChecks,
+  MessagesSquare,
+  Moon,
+  Send,
+  Settings as SettingsIcon,
+  Store,
+  Sun,
+  Ticket,
+  TrendingUp,
+  Users,
+  Inbox as InboxIcon,
+} from 'lucide-react'
+import { Avatar, Badge, Switch } from './components/ui'
+import { useFanvueAuth } from './auth'
+import { creator, threads } from './data'
+import { useRoute, go, type RouteKey } from './nav'
+
+import Overview from './views/Overview'
+import Inbox from './views/Inbox'
+import Fans from './views/Fans'
+import Posting from './views/Posting'
+import Vault from './views/Vault'
+import Storefront from './views/Storefront'
+import Campaigns from './views/Campaigns'
+import Sales from './views/Sales'
+import Playground from './views/Playground'
+import Persona from './views/Persona'
+import Analytics from './views/Analytics'
+import Settings from './views/Settings'
+import Coverage from './views/Coverage'
+
+type Item = { key: RouteKey; label: string; icon: typeof Store; count?: number }
+
+const NAV: { group: string; items: Item[] }[] = [
+  {
+    group: 'Live',
+    items: [
+      { key: 'overview', label: 'Overview', icon: LayoutDashboard },
+      { key: 'inbox', label: 'Inbox', icon: MessagesSquare, count: threads.length },
+      { key: 'fans', label: 'Fans', icon: Users },
+    ],
+  },
+  {
+    group: 'Publish',
+    items: [
+      { key: 'posting', label: 'Posting', icon: CalendarDays },
+      { key: 'vault', label: 'Vault', icon: ImageIcon },
+      { key: 'storefront', label: 'Storefront', icon: Store },
+    ],
+  },
+  {
+    group: 'Sell',
+    items: [
+      { key: 'campaigns', label: 'Campaigns', icon: Send },
+      { key: 'sales', label: 'Offers', icon: Ticket },
+      { key: 'playground', label: 'Playground', icon: FlaskConical },
+    ],
+  },
+  { group: 'Character', items: [{ key: 'persona', label: 'Persona', icon: Feather }] },
+  { group: 'Numbers', items: [{ key: 'analytics', label: 'Analytics', icon: TrendingUp }] },
+  {
+    group: 'Set up',
+    items: [
+      { key: 'settings', label: 'Settings', icon: SettingsIcon },
+      { key: 'coverage', label: 'Coverage', icon: ListChecks },
+    ],
+  },
+]
+
+const VIEWS: Record<RouteKey, () => React.ReactElement> = {
+  overview: Overview,
+  inbox: Inbox,
+  fans: Fans,
+  posting: Posting,
+  vault: Vault,
+  storefront: Storefront,
+  campaigns: Campaigns,
+  sales: Sales,
+  playground: Playground,
+  persona: Persona,
+  analytics: Analytics,
+  settings: Settings,
+  coverage: Coverage,
+}
+
+const LABELS: Record<RouteKey, string> = Object.fromEntries(
+  NAV.flatMap((g) => g.items.map((i) => [i.key, i.label])),
+) as Record<RouteKey, string>
+
+export default function App() {
+  const [route] = useRoute()
+  const [autopilot, setAutopilot] = useState(true)
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark')
+  const { state: fanvue, error: fanvueError } = useFanvueAuth()
+  const View = VIEWS[route]
+
+  const flipTheme = () => {
+    const next = theme === 'dark' ? 'light' : 'dark'
+    setTheme(next)
+    document.documentElement.dataset.theme = next
+  }
+
+  return (
+    <div className="shell">
+      <aside className="rail">
+        <div className="rail__brand">
+          <span className="rail__mark">
+            <Feather size={14} />
+          </span>
+          <div>
+            <div className="rail__name">Backstage</div>
+            <div className="rail__sub">Fanvue console</div>
+          </div>
+        </div>
+
+        <nav className="rail__nav">
+          {NAV.map((group) => (
+            <div className="navgroup" key={group.group}>
+              <div className="navgroup__label">{group.group}</div>
+              {group.items.map((item) => {
+                const Icon = item.icon
+                return (
+                  <button
+                    key={item.key}
+                    className={`navlink${route === item.key ? ' is-active' : ''}`}
+                    onClick={() => go(item.key)}
+                    aria-current={route === item.key ? 'page' : undefined}
+                  >
+                    <Icon size={15} strokeWidth={1.9} />
+                    {item.label}
+                    {item.count ? <span className="navlink__count">{item.count}</span> : null}
+                  </button>
+                )
+              })}
+            </div>
+          ))}
+        </nav>
+
+        <div className="rail__foot">
+          <div className="row row--between" style={{ padding: '0 6px' }}>
+            <span className="meta">Autopilot</span>
+            <Switch checked={autopilot} onChange={setAutopilot} />
+          </div>
+          <div className="rail__creator">
+            <Avatar name={creator.name} />
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 500 }}>{creator.name}</div>
+              <div className="meta" style={{ fontSize: 11.5 }}>
+                @{creator.handle}
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <span className="topbar__crumb">Fanvue studio</span>
+          <span className="topbar__crumb">/</span>
+          <span className="topbar__crumb" style={{ color: 'var(--text)' }}>
+            {LABELS[route]}
+          </span>
+          <div className="topbar__right">
+            {autopilot ? (
+              <Badge tone="live">Autopilot</Badge>
+            ) : (
+              <Badge tone="quiet">Manual</Badge>
+            )}
+            <button className="btn btn--ghost btn--icon" onClick={flipTheme} aria-label="Switch colour theme">
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+            </button>
+            <button className="btn btn--ghost btn--icon" aria-label="Notifications" onClick={() => go('inbox')}>
+              <Bell size={15} />
+            </button>
+            <Avatar name={creator.name} size="sm" />
+          </div>
+        </header>
+
+        <div className="stage">
+          <button className="stage__item" onClick={() => go('inbox')}>
+            <span className="live-tag">
+              <i />
+              AI live
+            </span>
+            <b>214</b> chats open
+          </button>
+          <button className="stage__item" onClick={() => go('inbox')}>
+            <InboxIcon size={13} />
+            <b>2</b> offers to approve
+          </button>
+          <button className="stage__item" onClick={() => go('posting')}>
+            <CalendarDays size={13} />
+            next post <b>21:40</b>
+          </button>
+          <button className="stage__item" onClick={() => go('vault')}>
+            <ImageIcon size={13} />
+            vault synced <b>21 min</b> ago
+          </button>
+          <button
+            className="stage__item"
+            onClick={() => go('settings')}
+            style={{ marginLeft: 'auto', color: fanvue?.connected ? 'var(--jade)' : 'var(--gilt)' }}
+          >
+            {fanvue?.connected ? <Check size={13} /> : <AlertTriangle size={13} />}
+            {fanvue?.connected ? (
+              <>
+                connected as <b>@{fanvue.profile?.handle ?? 'fanvue'}</b>
+              </>
+            ) : fanvueError ? (
+              'Fanvue: API server off'
+            ) : (
+              'Fanvue not connected'
+            )}
+          </button>
+        </div>
+
+        <View />
+      </div>
+    </div>
+  )
+}
