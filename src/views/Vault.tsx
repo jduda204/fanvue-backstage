@@ -78,7 +78,7 @@ export default function Vault() {
   const openItem = items.find((i) => i.uuid === openId) ?? null
 
   const withTags = items.filter((i) => (i.tags?.tags?.length ?? 0) > 0).length
-  const processing = items.filter((i) => i.status !== 'ready').length
+  /* Every item here already has status "ready": the list asks Fanvue for that. */
   const topTags = useMemo(() => {
     const counts = new Map<string, number>()
     for (const item of items) for (const tag of item.tags?.tags ?? []) counts.set(tag, (counts.get(tag) ?? 0) + 1)
@@ -87,7 +87,7 @@ export default function Vault() {
       .slice(0, 10)
   }, [items])
 
-  const price = (item: MediaItem) => usd(item.recommendedPrice) ?? 'Free'
+  const price = (item: MediaItem) => usd(item.recommendedPrice) ?? 'No price set'
 
   return (
     <div className="page">
@@ -271,7 +271,18 @@ export default function Vault() {
                       const url = broken.includes(item.uuid) ? null : variantUrl(item, ['thumbnail'])
                       const title = titleOf(item)
                       return (
-                        <tr key={item.uuid} onClick={() => setOpenId(item.uuid)} style={{ cursor: 'pointer' }}>
+                        <tr
+                          key={item.uuid}
+                          onClick={() => setOpenId(item.uuid)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              setOpenId(item.uuid)
+                            }
+                          }}
+                          tabIndex={0}
+                          style={{ cursor: 'pointer' }}
+                        >
                           <td>
                             <div className="table__cell">
                               <span
@@ -307,8 +318,7 @@ export default function Vault() {
           <div className="stack">
             <Panel title="This vault" hint="Counts come from the media list above.">
               <KV k="Items loaded" v={String(items.length)} />
-              <KV k="Ready" v={String(items.length - processing)} />
-              <KV k="Still processing" v={String(processing)} />
+              <KV k="Ready" v={String(items.length)} />
               <KV k="With tags" v={`${withTags} of ${items.length}`} />
               <KV k="Folders" v={folders.data ? String(names.length) : '—'} />
               <p className="hint" style={{ marginTop: 10 }}>

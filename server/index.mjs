@@ -340,7 +340,6 @@ const PASS_THROUGH = new Set([
   'name',
   'includeUnpublished',
   'limit',
-  'markAsRead',
   'sentBefore',
   'receivedBefore',
 ])
@@ -562,8 +561,10 @@ const server = createServer(async (req, res) => {
     const messages = path.match(/^\/api\/chats\/([^/]+)\/messages$/)
     if (messages && req.method === 'GET') {
       const chat = encodeURIComponent(decodeURIComponent(messages[1]))
-      const query = passQuery(url, ['limit', 'sentBefore', 'receivedBefore', 'markAsRead'])
-      await sendRead(res, `/v1/chats/${chat}/messages${query}`, 'read:chat')
+      /* markAsRead is not passed on: this server must not change a real chat. */
+      const query = passQuery(url, ['limit', 'sentBefore', 'receivedBefore'])
+      const extra = query ? `${query}&markAsRead=false` : '?markAsRead=false'
+      await sendRead(res, `/v1/chats/${chat}/messages${extra}`, 'read:chat')
       return
     }
 

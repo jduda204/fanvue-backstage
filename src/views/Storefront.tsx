@@ -116,7 +116,7 @@ function Tile({ item, onClick }: { item: Item; onClick?: () => void }) {
       ) : null}
       <span className="tile__label">
         <span className="tile__name">{item.title}</span>
-        <span className="tile__price">{item.price !== null ? usd(item.price) : 'Free'}</span>
+        <span className="tile__price">{item.price ? usd(item.price) : 'Free'}</span>
       </span>
     </button>
   )
@@ -178,8 +178,9 @@ export default function Storefront() {
     })
   }, [posts.data, mediaByUuid])
 
-  const paid = items.filter((i) => i.price !== null)
-  const free = items.filter((i) => i.price === null)
+  /* A post with price 0 is free, not a paid item. */
+  const paid = items.filter((i) => i.price !== null && i.price > 0)
+  const free = items.filter((i) => i.price === null || i.price === 0)
   const published = items.filter((i) => i.state === 'Published')
   const shown = items.filter((i) =>
     filter === 'all' ? true : filter === 'draft' ? i.state !== 'Published' : i.state === 'Published',
@@ -366,7 +367,7 @@ export default function Storefront() {
                       <Tile item={item} onClick={() => setEditing(item.id)} />
                       <div className="row row--between">
                         <span className="media__title">{item.title}</span>
-                        {item.price !== null ? (
+                        {item.price ? (
                           <span className="num" style={{ color: 'var(--gilt)' }}>
                             {usd(item.price)}
                           </span>
@@ -403,7 +404,18 @@ export default function Storefront() {
                   </thead>
                   <tbody>
                     {shown.map((item) => (
-                      <tr key={item.id} onClick={() => setEditing(item.id)} style={{ cursor: 'pointer' }}>
+                      <tr
+                        key={item.id}
+                        onClick={() => setEditing(item.id)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            setEditing(item.id)
+                          }
+                        }}
+                        tabIndex={0}
+                        style={{ cursor: 'pointer' }}
+                      >
                         <td>
                           <div className="table__cell">
                             <span
@@ -423,7 +435,7 @@ export default function Storefront() {
                         </td>
                         <td className="meta">{item.audience}</td>
                         <td className="meta">{styles.find((s) => s.id === item.style)?.label}</td>
-                        <td className="num">{item.price !== null ? usd(item.price) : 'Free'}</td>
+                        <td className="num">{item.price ? usd(item.price) : 'Free'}</td>
                         <td className="num">{item.likes.toLocaleString()}</td>
                         <td className="num">{item.comments.toLocaleString()}</td>
                         <td>
@@ -470,7 +482,18 @@ export default function Storefront() {
                     </thead>
                     <tbody>
                       {paid.map((item) => (
-                        <tr key={item.id} onClick={() => setEditing(item.id)} style={{ cursor: 'pointer' }}>
+                        <tr
+                          key={item.id}
+                          onClick={() => setEditing(item.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault()
+                              setEditing(item.id)
+                            }
+                          }}
+                          tabIndex={0}
+                          style={{ cursor: 'pointer' }}
+                        >
                           <td className="table__name">{item.title}</td>
                           <td className="meta">{item.audience}</td>
                           <td className="num" style={{ color: 'var(--gilt)' }}>

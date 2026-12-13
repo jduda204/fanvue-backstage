@@ -129,7 +129,7 @@ export default function Settings() {
   const [labelTeam, setLabelTeam] = useState(false)
 
   /* brand */
-  const [brandName, setBrandName] = useState(creator.name)
+  const [brandName, setBrandName] = useState('')
   const [tint, setTint] = useState(tints[0])
   const [accent, setAccent] = useState(accents[0])
   const [copied, setCopied] = useState(false)
@@ -1025,13 +1025,24 @@ export default function Settings() {
                   </Field>
                   <Field
                     label="Handle"
-                    hint="Must match the Fanvue username. Yours does."
+                    hint={
+                      fanvue?.connected
+                        ? 'From the connected Fanvue account.'
+                        : 'Connect Fanvue to fill this in.'
+                    }
                   >
                     <div className="row">
-                      <input className="input" value={creator.handle} readOnly />
-                      <Badge tone="jade">
-                        <Check size={11} /> Valid
-                      </Badge>
+                      <input
+                        className="input"
+                        value={fanvue?.profile?.handle ?? ''}
+                        placeholder="not connected"
+                        readOnly
+                      />
+                      {fanvue?.profile?.handle ? (
+                        <Badge tone="jade">
+                          <Check size={11} /> Connected
+                        </Badge>
+                      ) : null}
                     </div>
                   </Field>
                 </div>
@@ -1090,7 +1101,7 @@ export default function Settings() {
                 >
                   <div className="row row--between">
                     <span className="serif" style={{ fontSize: 19 }}>
-                      {brandName}
+                      {brandName.trim() || fanvue?.profile?.name || 'Your store name'}
                     </span>
                     <span
                       style={{
@@ -1113,8 +1124,13 @@ export default function Settings() {
 
               <Panel title="Shop link" hint="One link for the bio. Fans unlock inside Fanvue.">
                 <div className="row">
-                  <input className="input mono" value="backstage.app/shop/miravale" readOnly />
-                  <Btn variant="line" onClick={copyLink} icon={<Copy size={13} />}>
+                  <input
+                    className="input mono"
+                    value={storeUrl}
+                    placeholder="Set it in Store link"
+                    readOnly
+                  />
+                  <Btn variant="line" onClick={copyLink} icon={<Copy size={13} />} disabled={!storeUrl}>
                     {copied ? 'Copied' : 'Copy'}
                   </Btn>
                 </div>
@@ -1151,10 +1167,12 @@ export default function Settings() {
               </Panel>
 
               <Panel title="Storefront checks" hint="Before a fan can pay">
-                <KV k="Shop published" v="5 items live" />
+                <KV
+                  k="Account"
+                  v={fanvue?.profile?.handle ? `@${fanvue.profile.handle}` : 'not connected'}
+                />
+                <KV k="Store link" v={storeUrl || 'not set'} />
                 <KV k="Payment taken by" v="Fanvue chat" />
-                <KV k="Private deliverables" v="2 files" />
-                <KV k="Preview images" v="5 of 5" />
                 <p className="hint" style={{ marginTop: 10 }}>
                   A fan sees the price before unlocking. Free items show Request instead.
                 </p>

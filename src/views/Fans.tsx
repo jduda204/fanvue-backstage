@@ -219,7 +219,18 @@ export default function Fans() {
           </thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={f.id} onClick={() => open(f)} style={{ cursor: 'pointer' }}>
+              <tr
+                key={f.id}
+                onClick={() => open(f)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    open(f)
+                  }
+                }}
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+              >
                 <td>
                   <div className="table__cell">
                     <Avatar name={f.name} size="sm" />

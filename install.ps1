@@ -45,6 +45,16 @@ if ($LASTEXITCODE -ne 0) { throw 'The build failed. Fix the errors above, then r
 # ------------------------------------------------------------------ copy ---
 
 Say "Copying to $Target"
+
+# Stop a running copy first, or its files stay locked and it serves the old build.
+try {
+  foreach ($line in (& netstat -ano | Select-String ':5183\s' | Select-String 'LISTENING')) {
+    $procId = ($line.ToString().Trim() -split '\s+')[-1]
+    if ($procId -match '^\d+$') { & taskkill /PID $procId /T /F 2>$null | Out-Null }
+  }
+  Start-Sleep -Milliseconds 600
+} catch { }
+
 if (-not (Test-Path $Target)) { New-Item -ItemType Directory -Path $Target -Force | Out-Null }
 
 foreach ($folder in 'dist', 'server', 'desktop') {
@@ -93,9 +103,7 @@ function Write-InstalledEnv {
 }
 Write-InstalledEnv -Source (Join-Path $Root '.env') -Destination (Join-Path $Target '.env')
 
-if (Test-Path (Join-Path $Root '.fanvue-session.json')) {
-  Copy-Item (Join-Path $Root '.fanvue-session.json') (Join-Path $Target '.fanvue-session.json') -Force
-}
+# The session file is not copied: the installed app connects once, by itself.
 
 # ------------------------------------------------------------------ icon ---
 

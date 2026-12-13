@@ -74,13 +74,24 @@ function Start-AppServer {
 }
 
 function Stop-AppServer {
-  if ($script:serverProcess -and -not $script:serverProcess.HasExited) {
-    & taskkill /PID $script:serverProcess.Id /T /F 2>$null | Out-Null
+  # Kill what answers on the port, not only the copy this run started. The port
+  # can already be served by an earlier session.
+  if (Test-AppPort) {
+    foreach ($line in (& netstat -ano | Select-String ":$Port\s" | Select-String 'LISTENING')) {
+      $procId = ($line.ToString().Trim() -split '\s+')[-1]
+      if ($procId -match '^\d+$') { & taskkill /PID $procId /T /F 2>$null | Out-Null }
+    }
+    Start-Sleep -Milliseconds 500
   }
   $script:serverProcess = $null
 }
 
 function Open-AppWindow {
+  # A double click fires two events. This keeps it to one window.
+  $now = Get-Date
+  if ($script:lastOpen -and ($now - $script:lastOpen).TotalSeconds -lt 2) { return }
+  $script:lastOpen = $now
+
   $edge = @(
     "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
     "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",

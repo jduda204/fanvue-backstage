@@ -23,6 +23,7 @@ import {
 import { Avatar, Badge, Switch } from './components/ui'
 import { useFanvueAuth } from './auth'
 import { useTheme } from './theme'
+import { clockTime, useLive, type ChatList, type PostList } from './live'
 import { creator, threads } from './data'
 import { useRoute, go, type RouteKey } from './nav'
 
@@ -104,6 +105,16 @@ export default function App() {
   const { light, setTheme } = useTheme()
   const { state: fanvue, error: fanvueError } = useFanvueAuth()
   const View = VIEWS[route]
+
+  /* The stage line shows live counts. It shows nothing it cannot see. */
+  const chats = useLive<ChatList>('/api/chats?size=50')
+  const posts = useLive<PostList>('/api/posts?size=50&includeUnpublished=true')
+  const chatRows = chats.data?.data ?? []
+  const chatCount = chatRows.length
+  const unread = chatRows.reduce((n, c) => n + c.unreadMessagesCount, 0)
+  const nextPost = (posts.data?.data ?? [])
+    .filter((p) => p.publishAt && new Date(p.publishAt).getTime() > Date.now())
+    .sort((a, b) => new Date(a.publishAt as string).getTime() - new Date(b.publishAt as string).getTime())[0]
 
   /* The top bar button swaps the plain light and dark themes. The rest are in
      Settings → Appearance. */
@@ -189,21 +200,27 @@ export default function App() {
           <button className="stage__item" onClick={() => go('inbox')}>
             <span className="live-tag">
               <i />
-              AI live
+              Fanvue
             </span>
-            <b>214</b> chats open
+            <b>{chats.error ? '—' : chatCount}</b> chats
           </button>
           <button className="stage__item" onClick={() => go('inbox')}>
             <InboxIcon size={13} />
-            <b>2</b> offers to approve
+            <b>{unread}</b> unread
           </button>
           <button className="stage__item" onClick={() => go('posting')}>
             <CalendarDays size={13} />
-            next post <b>21:40</b>
+            {nextPost ? (
+              <>
+                next post <b>{clockTime(nextPost.publishAt)}</b>
+              </>
+            ) : (
+              'no post scheduled'
+            )}
           </button>
           <button className="stage__item" onClick={() => go('vault')}>
             <ImageIcon size={13} />
-            vault synced <b>21 min</b> ago
+            vault
           </button>
           <button
             className="stage__item"
