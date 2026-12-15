@@ -98,7 +98,7 @@ All paid functionality must use **Fanvue Payments**. This site never takes payme
 - Sessions: random cookie (only its hash is stored), `HttpOnly`, `SameSite=Lax`, `Secure` on https.
 - Changes are accepted only from your own address (Origin check), and only your own Host name is answered.
 - Each creator runs in a separate process that holds only their own key and folder. The container runs as a non-root user with a read-only file system.
-- AI addresses must be public https (no private network addresses), so one creator cannot make your server call your internal network. `ALLOW_PRIVATE_AI=1` switches this off for a single-owner install.
+- AI addresses must be public https (no private network addresses), so one creator cannot make your server call your internal network. `ALLOW_PRIVATE_AI=1` switches this off for a single-owner install, which is how Ollama and LM Studio are connected to a web install: in Docker use `http://host.docker.internal:11434/v1` (Ollama) or `http://host.docker.internal:1234/v1` (LM Studio); the Settings AI tab offers both as buttons once it is on. On a shared site, a creator with a local model exposes it on a public https address and picks "Other, OpenAI-compatible".
 - The app reads by default: the sign-in asks for no `write:` scope. A creator can press "Allow sending and posting" in Settings, which adds `write:chat` and `write:post` (enable both on your Fanvue app first). Even then a message or post goes out only on a button press with `confirm: true` for that one item, up to `BACKSTAGE_SEND_LIMIT` (200) per 24 hours. Nothing changes a price.
 
 ## Known limits

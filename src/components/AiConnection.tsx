@@ -23,12 +23,20 @@ const PRESETS = [
   ['LM Studio', 'http://127.0.0.1:1234/v1'],
 ] as const
 
+/* Inside a container, 127.0.0.1 is the container itself. The host's models are here. */
+const DOCKER_HOST_ADDRESS: Record<string, string> = {
+  Ollama: 'http://host.docker.internal:11434/v1',
+  'LM Studio': 'http://host.docker.internal:1234/v1',
+}
+
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export function AiConnection() {
   const { state: authState } = useFanvueAuth()
-  /* Local models are reachable from the desktop app only. */
-  const presets = authState?.web ? PRESETS.filter(([, address]) => address.startsWith('https:')) : PRESETS
+  /* Ollama and LM Studio run on a computer or network. The desktop app reaches them; a web
+     install reaches them only when its owner allowed private addresses. */
+  const localOk = authState ? authState.localAi !== false : true
+  const presets = localOk ? PRESETS : PRESETS.filter(([, address]) => address.startsWith('https:'))
   const [saved, setSaved] = useState<Config | null>(null)
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
@@ -79,21 +87,43 @@ export function AiConnection() {
     >
       <div className="stack">
         <div className="row row--wrap" style={{ gap: 6 }}>
-          {presets.map(([name, address]) => (
-            <Btn
-              key={name}
-              size="sm"
-              variant={baseUrl === address ? 'primary' : 'line'}
-              onClick={() => {
-                setBaseUrl(address)
-                setModels([])
-                if (address !== baseUrl) setModel('')
-              }}
-            >
-              {name}
-            </Btn>
-          ))}
+          {presets.map(([name, fallback]) => {
+            const address = authState?.web && DOCKER_HOST_ADDRESS[name] ? DOCKER_HOST_ADDRESS[name] : fallback
+            return (
+              <Btn
+                key={name}
+                size="sm"
+                variant={baseUrl === address ? 'primary' : 'line'}
+                onClick={() => {
+                  setBaseUrl(address)
+                  setModels([])
+                  if (address !== baseUrl) setModel('')
+                }}
+              >
+                {name}
+              </Btn>
+            )
+          })}
+          <Btn
+            size="sm"
+            variant={baseUrl && !presets.some(([, a]) => a === baseUrl) && !Object.values(DOCKER_HOST_ADDRESS).includes(baseUrl) ? 'primary' : 'line'}
+            onClick={() => {
+              setBaseUrl('')
+              setModels([])
+              setModel('')
+              document.getElementById('ai-base')?.focus()
+            }}
+          >
+            Other, OpenAI-compatible
+          </Btn>
         </div>
+        {!localOk ? (
+          <p className="hint">
+            Ollama and LM Studio run on your own computer, which this site cannot reach. Use the desktop app, or
+            put the model behind a public https address you control (a tunnel works), and choose Other. If you run
+            this site yourself, set ALLOW_PRIVATE_AI=1 to reach models on your own network.
+          </p>
+        ) : null}
         <Field htmlFor="ai-base" label="Base address" hint="Any address that accepts the OpenAI chat format.">
           <input
             className="input"

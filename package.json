@@ -1,7 +1,7 @@
 {
   "name": "fanvue-backstage",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "node --test test/server.test.mjs test/web.test.mjs test/admin.test.mjs",
+    "test": "node --test test/server.test.mjs test/web.test.mjs test/admin.test.mjs test/ai.test.mjs",
     "web": "node server/web.mjs",
     "demo": "node scripts/demo.mjs"
   },

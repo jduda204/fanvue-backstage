@@ -28,6 +28,7 @@ export type FanvueAuth = {
   expiresInSeconds: number
   profile: { uuid?: string | null; name: string | null; handle: string | null } | null
   lastError?: string | null
+  localAi?: boolean
   canSend?: boolean
   canPost?: boolean
   sentToday?: number

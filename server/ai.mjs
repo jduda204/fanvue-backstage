@@ -13,6 +13,9 @@ const TIMEOUT_MS = 90_000
 /* A private deployment (one owner, a model on the same network) can switch this off. */
 const WEB = process.env.BACKSTAGE_WEB === '1' && process.env.BACKSTAGE_ALLOW_PRIVATE_AI !== '1'
 
+/* True when this install may call models on its own computer or network (desktop, or ALLOW_PRIVATE_AI=1). */
+export const localAiAllowed = !WEB
+
 export function isPrivateAddress(address) {
   const a = String(address).replace(/^\[|\]$/g, '').toLowerCase()
   if (isIP(a) === 4) {
@@ -49,6 +52,7 @@ function isLocalHost(hostname) {
   const host = hostname.replace(/^\[|\]$/g, '')
   return (
     host === 'localhost' ||
+    host === 'host.docker.internal' ||
     host === '::1' ||
     host.endsWith('.local') ||
     /^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2\d|3[01])\./.test(host)

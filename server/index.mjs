@@ -48,7 +48,7 @@ import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, w
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isSealed, seal, unseal } from './seal.mjs'
-import { AiError, buildPrompt, complete, listModels, nextConfig, publicConfig, readDraft } from './ai.mjs'
+import { AiError, buildPrompt, complete, listModels, localAiAllowed, nextConfig, publicConfig, readDraft } from './ai.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(ROOT, 'dist')
@@ -1171,6 +1171,7 @@ function statusBody() {
     requested: SCOPES,
     scopes: session?.scope ? session.scope.split(/\s+/).filter(Boolean) : [],
     expiresInSeconds: session ? Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000)) : 0,
+    localAi: localAiAllowed,
     canSend: hasScope(session, 'write:chat'),
     canPost: hasScope(session, 'write:post'),
     sentToday: sentToday(),
