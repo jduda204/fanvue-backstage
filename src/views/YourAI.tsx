@@ -276,7 +276,7 @@ export default function YourAI() {
         <div className="stack stack--lg">
           <Panel
             title="Command deck"
-            hint="One message, one change. Nothing is sent to a fan."
+            hint="One message, one change. Nothing is sent to a fan unless you press Send."
             actions={<Badge tone={settings.enabled ? 'jade' : 'quiet'}>{settings.enabled ? 'Auto reply on' : 'Auto reply off'}</Badge>}
           >
             <div

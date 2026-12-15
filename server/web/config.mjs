@@ -90,7 +90,7 @@ export function loadConfig() {
     effectiveDate: env('LEGAL_EFFECTIVE_DATE', new Date().toISOString().slice(0, 10)),
     fanvueApiBase: env('FANVUE_API_BASE'),
     fanvueAuthBase: env('FANVUE_AUTH_BASE'),
-    /* Read-only by default: this edition never writes to a creator's Fanvue. */
+    /* Reading by default. Writing is a per-creator opt-in made with ?write=1 on /api/auth/start. */
     scopes: env('FANVUE_SCOPES', 'read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links'),
   }
 }

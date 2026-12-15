@@ -25,6 +25,7 @@ import {
   Switch,
   Tabs,
 } from '../components/ui'
+import { PostComposer } from '../components/PostComposer'
 import { money, posts as allPosts, timeSlots, type Post } from '../data'
 
 type Tab = 'calendar' | 'list' | 'archive'
@@ -189,6 +190,7 @@ export default function Posting() {
       />
 
       <div className="stack stack--lg">
+        <PostComposer />
         {notice ? (
           <div className="alert">
             <Check size={14} />
@@ -1076,7 +1078,7 @@ export default function Posting() {
                 <KV k="Mode" v={autonomous ? 'Goes live without review' : 'Waits for your review'} />
               </div>
               <p className="hint">
-                Nothing is sent to fans from this screen. Only the posts are scheduled, and each one can be edited
+                Nothing is sent to fans from this screen. Only posts are scheduled, and each one can be edited
                 from the calendar.
               </p>
             </div>

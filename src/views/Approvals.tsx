@@ -59,7 +59,7 @@ export default function Approvals() {
     <div className="page">
       <PageHead
         title="Approvals"
-        lede="Every AI draft waits here for you. Nothing is sent from this app."
+        lede="Every AI draft waits here for you. Nothing is sent unless you press Send on it."
         actions={<Badge tone="quiet">{drafts.length} waiting</Badge>}
       />
 

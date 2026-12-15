@@ -274,6 +274,64 @@ describe('web edition', () => {
   })
 })
 
+describe('sending and posting are opt-in', () => {
+  let site
+  const CHAT = '33333333-3333-4333-8333-333333333333'
+  before(async () => {
+    site = await startGateway(5934)
+  })
+  test('off by default, on after the creator allows it, one item per press', async () => {
+    await who('ivy')
+    const c = new Client(site.base)
+    await c.connect()
+    await c.req('/web/finish', { method: 'POST', form: { username: 'writer', password: 'a long enough password', password2: 'a long enough password' } })
+    const status0 = await (await c.req('/api/auth/status')).json()
+    assert.equal(status0.canSend, false)
+    assert.equal(status0.canPost, false)
+    const off = await c.req(`/api/chats/${CHAT}/send`, { method: 'POST', json: { text: 'hi', confirm: true } })
+    assert.equal(off.status, 403)
+    assert.equal((await off.json()).error, 'write_not_allowed')
+
+    /* the creator presses "Allow sending and posting" */
+    const start = await c.req('/api/auth/start?write=1')
+    const loc = start.headers.get('location')
+    assert.match(new URL(loc).searchParams.get('scope'), /write:chat/)
+    const back = await fetch(loc, { redirect: 'manual' })
+    const cb = new URL(back.headers.get('location'))
+    assert.equal((await c.req(cb.pathname + cb.search)).status, 302)
+    const status1 = await (await c.req('/api/auth/status')).json()
+    assert.equal(status1.canSend, true)
+    assert.equal(status1.canPost, true)
+
+    const unconfirmed = await c.req(`/api/chats/${CHAT}/send`, { method: 'POST', json: { text: 'hi' } })
+    assert.equal(unconfirmed.status, 400)
+    assert.equal((await c.req('/api/chats/not-a-uuid/send', { method: 'POST', json: { text: 'hi', confirm: true } })).status, 400)
+    assert.equal((await c.req(`/api/chats/${CHAT}/send`, { method: 'POST', json: { text: '   ', confirm: true } })).status, 400)
+    const ok = await c.req(`/api/chats/${CHAT}/send`, { method: 'POST', json: { text: 'Thank you!', confirm: true } })
+    assert.equal(ok.status, 200)
+
+    assert.equal((await c.req('/api/posts/create', { method: 'POST', json: { text: 'x', audience: 'subscribers' } })).status, 400)
+    assert.equal((await c.req('/api/posts/create', { method: 'POST', json: { text: 'x', audience: 'subscribers', price: 500, confirm: true } })).status, 400, 'price needs media')
+    assert.equal((await c.req('/api/posts/create', { method: 'POST', json: { text: 'x', audience: 'subscribers', publishAt: '2001-01-01T00:00:00Z', confirm: true } })).status, 400)
+    const when = new Date(Date.now() + 3 * 86400_000).toISOString()
+    const post = await c.req('/api/posts/create', { method: 'POST', json: { text: 'Good morning', audience: 'followers-and-subscribers', publishAt: when, confirm: true } })
+    assert.equal(post.status, 200)
+    assert.equal((await post.json()).scheduled, true)
+
+    const sent = await (await fetch(`${FAKE}/__sent`, { headers: { authorization: 'Bearer ivy-at-x' } })).json()
+    assert.equal(sent.length, 2)
+    assert.equal(sent[0].body.text, 'Thank you!')
+    assert.equal(sent[1].body.publishAt, when)
+
+    /* reconnecting without the switch drops the permission again */
+    const again = await c.req('/api/auth/start')
+    const back2 = await fetch(again.headers.get('location'), { redirect: 'manual' })
+    const cb2 = new URL(back2.headers.get('location'))
+    await c.req(cb2.pathname + cb2.search)
+    assert.equal((await (await c.req('/api/auth/status')).json()).canSend, false)
+  })
+})
+
 describe('plans through Fanvue billing', () => {
   let site
   const APP = '99999999-9999-4999-8999-999999999999'

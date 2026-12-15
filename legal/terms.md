@@ -4,7 +4,7 @@ These terms are between you and **{{COMPANY_NAME}}** for {{PRODUCT_NAME}} at {{P
 
 ## The service
 
-{{PRODUCT_NAME}} is a creator console for Fanvue: it shows your Fanvue data in one place and writes AI reply drafts that you review. It is read-only on Fanvue and sends nothing to your fans.
+{{PRODUCT_NAME}} is a creator console for Fanvue: it shows your Fanvue data in one place and writes AI reply drafts that you review. It reads by default. If you switch on sending and posting, it sends a message or post only when you press the button for that item. It never acts on its own.
 
 ## Your account
 

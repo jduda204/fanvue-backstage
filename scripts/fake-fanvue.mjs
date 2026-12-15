@@ -152,6 +152,10 @@ function avatarSvg(handle) {
 }
 
 /* ---------- the server ---------- */
+const codeScope = new Map()
+const lastScope = new Map()
+const sent = []
+function grantedFor(w, asked) { lastScope.set(w, asked); return asked }
 const codes = new Map()
 const who = (req) => String(req.headers.authorization || '').replace('Bearer ', '').split('-')[0]
 const send = (res, status, body, type = 'application/json') => {
@@ -175,6 +179,7 @@ createServer(async (req, res) => {
   if (p === '/oauth2/auth') {
     const code = `code${Math.random().toString(36).slice(2)}`
     codes.set(code, nextWho)
+    codeScope.set(code, url.searchParams.get('scope') || '')
     const back = new URL(url.searchParams.get('redirect_uri'))
     back.searchParams.set('code', code)
     back.searchParams.set('state', url.searchParams.get('state'))
@@ -184,7 +189,9 @@ createServer(async (req, res) => {
   if (p === '/oauth2/token') {
     const form = new URLSearchParams(body)
     let w = nextWho
+    let granted = null
     if (form.get('grant_type') === 'authorization_code') {
+      granted = codeScope.get(form.get('code')) ?? null
       w = codes.get(form.get('code'))
       if (!w) return send(res, 400, { error: 'invalid_grant' })
       codes.delete(form.get('code'))
@@ -197,7 +204,7 @@ createServer(async (req, res) => {
       refresh_token: `${w}-rt`,
       expires_in: 3600,
       token_type: 'bearer',
-      scope: String(process.env.FAKE_SCOPES || 'openid offline_access offline read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links'),
+      scope: granted ? grantedFor(w, granted) : String(process.env.FAKE_SCOPES || 'openid offline_access offline read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links'),
     })
   }
 
@@ -205,6 +212,18 @@ createServer(async (req, res) => {
   const w = who(req)
   const c = CREATORS[w]
   if (!c) return send(res, 401, { error: 'unauthorized' })
+  if (p === '/__sent') return send(res, 200, sent)
+  const sendMsg = p.match(/^\/v1\/chats\/([^/]+)\/message$/)
+  if (sendMsg && req.method === 'POST') {
+    if (!String(lastScope.get(w) || '').includes('write:chat')) return send(res, 403, { error: 'insufficient_scope' })
+    sent.push({ kind: 'message', chat: sendMsg[1], body: JSON.parse(body || '{}') })
+    return send(res, 201, { messageUuid: '99999999-9999-4999-8999-999999999999' })
+  }
+  if (p === '/v1/posts' && req.method === 'POST') {
+    if (!String(lastScope.get(w) || '').includes('write:post')) return send(res, 403, { error: 'insufficient_scope' })
+    sent.push({ kind: 'post', body: JSON.parse(body || '{}') })
+    return send(res, 201, { uuid: '88888888-8888-4888-8888-888888888888' })
+  }
   if (p === '/v1/users/me') return send(res, 200, { uuid: c.uuid, displayName: c.name, username: c.handle })
   const m = p.match(/^\/apps\/([^/]+)\/subscription\/me$/)
   if (m) {

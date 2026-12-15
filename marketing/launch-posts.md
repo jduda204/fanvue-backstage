@@ -3,13 +3,13 @@
 Adjust the names and links. Keep it honest: drafts, not auto-sending.
 
 **Short post**
-Backstage is live in the Fanvue App Store. One calm console for your inbox, fans, vault and link page, plus AI reply drafts that you read and send yourself. Read-only, bring your own AI key. [link]
+Backstage is live in the Fanvue App Store. One calm console for your inbox, fans, vault and link page, plus AI reply drafts that you read and approve before anything is sent. Bring your own AI key. [link]
 
 **Thread**
 1/ I built Backstage because checking Fanvue all day is a lot of tabs.
 2/ It puts your chats, fans, vault and paid posts in one place, with each fan's plan and spend next to the chat.
 3/ Connect your own AI (OpenAI, Anthropic, Google, xAI, DeepSeek, OpenRouter or any compatible service). It writes a draft. You edit and send it.
-4/ It only reads from your account. It cannot send, price or post for you. By design.
+4/ It reads by default. Sending and posting are off until you switch them on, and every message or post needs your press. It never changes prices. By design.
 5/ Fanvue handles sign-in and billing. Export or delete your data any time. [link]
 
 **Email to a creator list**

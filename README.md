@@ -14,7 +14,7 @@ docker compose up -d --build      # or: npm run build && npm run web
 
 - Creators connect with Fanvue once, then choose a username and password. Forgot it? Connect with Fanvue again.
 - Each creator runs in a separate process with their own data folder and encryption key. Tokens, saved Fanvue data and AI keys are encrypted at rest.
-- Read-only on Fanvue (no `write:` scopes). All paid access goes through Fanvue Payments; the site only checks the creator's plan.
+- Reads by default. Sending an approved reply and posting or scheduling are opt-in per creator (`write:chat`, `write:post`), one press and one confirmation per item, never automatic, never prices. All paid access goes through Fanvue Payments; the site only checks the creator's plan.
 - Try it with made-up data and no Fanvue account: `node scripts/demo.mjs`, then open http://127.0.0.1:5950.
 
 Read next: [`docs/WEB-DEPLOY.md`](docs/WEB-DEPLOY.md) (install and run), [`docs/FANVUE-LISTING.md`](docs/FANVUE-LISTING.md) (what Fanvue checks before listing), [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) (for creators), [`marketing/`](marketing/) (listing copy, screenshots, launch posts).
@@ -90,10 +90,12 @@ removes that guard, so leave host rewriting off. There is no password on this ap
 ## AI drafts
 
 Settings, on the AI tab, takes one OpenAI-compatible address, a model name and a key.
-It works with OpenAI, Anthropic, Google, xAI, DeepSeek and OpenRouter addresses, and with a
+It works with OpenAI, Anthropic, Google, xAI, DeepSeek, OpenRouter, Mistral, Groq, Together and Fireworks addresses, and with a
 local model through Ollama or LM Studio. In the Inbox, **AI draft** writes a reply for the
-open chat. Edit it, then **Approve and copy**, and send it yourself on Fanvue. The app has
-no way to send a message.
+open chat. Edit it, then **Approve and copy** and send it yourself on Fanvue. If you pressed
+**Allow sending and posting** in Settings, a **Send to fan** button appears; it asks twice and
+sends that one message. Nothing is sent automatically. The same switch enables **Post to Fanvue**
+(Posting screen), which posts now or hands Fanvue a publish time.
 
 - A draft sends the last 30 messages of that chat, your persona and your rules to the address
   you set. With a local model they stay on your computer. Check the provider's terms first.

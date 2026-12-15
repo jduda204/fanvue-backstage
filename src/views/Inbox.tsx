@@ -379,7 +379,7 @@ export default function Inbox() {
                 </p>
                 <p className="hint" style={{ marginTop: 6 }}>
                   {steer.trim() ? `Steering: ${steer.trim()}` : 'No steering for this fan.'} These switches are
-                  saved in this browser. A draft waits for you; nothing is sent from this app.
+                  saved in this browser. A draft waits for you; nothing is sent unless you press Send.
                 </p>
               </div>
 

@@ -15,6 +15,10 @@ const PRESETS = [
   ['xAI', 'https://api.x.ai/v1'],
   ['DeepSeek', 'https://api.deepseek.com/v1'],
   ['OpenRouter', 'https://openrouter.ai/api/v1'],
+  ['Mistral', 'https://api.mistral.ai/v1'],
+  ['Groq', 'https://api.groq.com/openai/v1'],
+  ['Together', 'https://api.together.xyz/v1'],
+  ['Fireworks', 'https://api.fireworks.ai/inference/v1'],
   ['Ollama', 'http://127.0.0.1:11434/v1'],
   ['LM Studio', 'http://127.0.0.1:1234/v1'],
 ] as const

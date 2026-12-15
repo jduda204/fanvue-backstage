@@ -1,6 +1,6 @@
 # Backstage: creator guide
 
-Backstage is a console for your Fanvue account. It reads your Fanvue data and shows it in one calm place. It can write reply drafts with the AI service you choose. **It never sends a message, changes a price or publishes a post for you.**
+Backstage is a console for your Fanvue account. It reads your Fanvue data and shows it in one calm place. It can write reply drafts with the AI service you choose. **It never sends or posts on its own and never changes a price.** If you switch on sending and posting in Settings, a message or post goes out only when you press Send, Post or Schedule on that one item and confirm.
 
 ## Getting in
 
@@ -28,7 +28,7 @@ Screens that show a **Sample figures** badge use example numbers until your own 
 
 1. Open **Settings, AI**. Choose your provider (OpenAI, Anthropic, Google, xAI, DeepSeek, OpenRouter, or any OpenAI-compatible address), paste your key, press **List models**, pick one, press **Save**. Press **Test** to check it.
 2. Open a chat in the **Inbox** and press **AI draft**. The recent messages of that chat, your persona text and your rules go to **your** AI service, using **your** key.
-3. Read the draft. Edit it if you like. Press **Approve and copy**, then paste it into the chat on Fanvue and send it yourself.
+3. Read the draft. Edit it if you like. Press **Approve and copy** and paste it into the chat on Fanvue yourself. Or, if you allowed sending in Settings, press **Send to fan** and then **Yes, send**.
 
 The AI is told to **hold** and not draft when a fan may be under 18, asks whether they are talking to an AI, mentions self-harm, wants to meet in person or move off the platform, or asks you to stop. You see a held chat with the reason.
 

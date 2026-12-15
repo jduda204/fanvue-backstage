@@ -28,6 +28,10 @@ export type FanvueAuth = {
   expiresInSeconds: number
   profile: { uuid?: string | null; name: string | null; handle: string | null } | null
   lastError?: string | null
+  canSend?: boolean
+  canPost?: boolean
+  sentToday?: number
+  sendLimit?: number
 }
 
 /* The seat in use changed. Every hook that shows the account listens, so the

@@ -6,7 +6,7 @@ See your fans, inbox, vault and link page together. Get AI reply drafts, and app
 [Connect with Fanvue]
 
 ## Three promises
-1. **It reads. You send.** Backstage never sends a message, changes a price or publishes a post. Drafts are text you copy.
+1. **You press send.** Backstage reads by default. Sending and posting stay off until you switch them on, then each message or post needs your press and a confirmation. It never sends on its own and never changes a price.
 2. **Your AI, your key.** Use OpenAI, Anthropic, Google, xAI, DeepSeek, OpenRouter or any OpenAI-compatible service. No markup, no lock-in.
 3. **Your data stays yours.** Fanvue's own sign-in, encrypted storage, one-click export and delete.
 

@@ -23,7 +23,7 @@ export function loginPage(config, { error = '', note = '', signupsOpen = true } 
 <h1>Your Fanvue creator console, <em>one calm place</em>.</h1>
 <p class="lead">See fans, inbox, vault and link page together, and get AI reply drafts that you approve before anything is sent.</p>
 <ul class="ticks"><li>Connects to your Fanvue account with Fanvue's own sign-in. We never see your Fanvue password.</li>
-<li>Read-only by design. ${esc(config.productName)} never sends a message or changes a price for you.</li>
+<li>${esc(config.productName)} reads by default. If you allow sending, a message or post goes out only when you press the button for it. It never changes a price.</li>
 <li>Bring your own AI. OpenAI, Anthropic, Google, xAI, DeepSeek, OpenRouter or any OpenAI-compatible service.</li></ul></div>
 <div class="card"><h2>Sign in</h2>${msg('err', error)}${msg('ok', note)}
 <form method="post" action="/web/login"><label for="u">Username</label><input id="u" name="username" type="text" autocomplete="username" autocapitalize="none" required>

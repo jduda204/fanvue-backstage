@@ -103,6 +103,11 @@ const SCOPES = (
   .split(/\s+/)
   .filter(Boolean)
 
+/* Writing to Fanvue is a separate, opt-in step. Nothing asks for these unless
+   the creator presses "Allow sending and posting" in Settings, and nothing
+   uses them except a button the creator presses for one message or one post. */
+const WRITE_SCOPES = ['write:chat', 'write:post']
+
 const configured = Boolean(CLIENT_ID && CLIENT_SECRET)
 
 /* A call to Fanvue that never answers must not hold a screen or a sync. */
@@ -214,11 +219,12 @@ function setAside(file) {
 }
 
 function loadSettings() {
-  const base = { dataDir: null, sync: { auto: false, minutes: 30 }, links: emptyLinks() }
+  const base = { dataDir: null, sync: { auto: false, minutes: 30 }, links: emptyLinks(), sent: [] }
   try {
     const saved = JSON.parse(readFileSync(SETTINGS_FILE, 'utf8'))
     const links = saved?.links ?? {}
     return {
+      sent: Array.isArray(saved?.sent) ? saved.sent.filter((e) => e && Number(e.at) > 0).slice(-500) : [],
       dataDir: typeof saved?.dataDir === 'string' && saved.dataDir.trim() ? saved.dataDir : null,
       sync: {
         auto: Boolean(saved?.sync?.auto),
@@ -1165,6 +1171,10 @@ function statusBody() {
     requested: SCOPES,
     scopes: session?.scope ? session.scope.split(/\s+/).filter(Boolean) : [],
     expiresInSeconds: session ? Math.max(0, Math.round((session.expiresAt - Date.now()) / 1000)) : 0,
+    canSend: hasScope(session, 'write:chat'),
+    canPost: hasScope(session, 'write:post'),
+    sentToday: sentToday(),
+    sendLimit: SEND_LIMIT,
     profile: session?.profile ?? null,
     lastError,
   }
@@ -1215,6 +1225,110 @@ function foreignChange(req) {
   } catch {
     return true
   }
+}
+
+/* ---------- writing to Fanvue (opt-in, one press, one item) ---------- */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const SEND_LIMIT = Math.max(1, Number(process.env.BACKSTAGE_SEND_LIMIT) || 200)
+
+function hasScope(seat, scope) {
+  return Boolean(seat?.scope && seat.scope.split(/\s+/).includes(scope))
+}
+
+/* What was sent, never the words: a time and a size per message. */
+function sentToday() {
+  const since = Date.now() - 24 * 3600_000
+  return (settings.sent ?? []).filter((entry) => entry.at > since).length
+}
+
+function noteSent(kind, chars) {
+  settings.sent = [...(settings.sent ?? []), { at: Date.now(), kind, chars }].slice(-500)
+  saveSettings()
+}
+
+function needWrite(res, scope, what) {
+  if (!session) {
+    json(res, 401, { error: 'not_connected', message: 'Connect Fanvue in Settings first.' })
+    return false
+  }
+  if (!hasScope(session, scope)) {
+    json(res, 403, {
+      error: 'write_not_allowed',
+      scope,
+      message: `${what} is switched off. Press "Allow sending and posting" in Settings, and approve it at Fanvue.`,
+    })
+    return false
+  }
+  return true
+}
+
+async function sendOneMessage(res, chatUuid, input) {
+  if (!needWrite(res, 'write:chat', 'Sending')) return
+  if (!UUID.test(chatUuid)) return json(res, 400, { error: 'bad_chat', message: 'That chat id is not valid.' })
+  if (input?.confirm !== true) {
+    return json(res, 400, { error: 'not_confirmed', message: 'A message is sent only when you press Send on it.' })
+  }
+  const text = typeof input?.text === 'string' ? input.text.trim() : ''
+  if (!text || text.length > 5000) {
+    return json(res, 400, { error: 'bad_text', message: 'A message needs between 1 and 5000 characters.' })
+  }
+  if (sentToday() >= SEND_LIMIT) {
+    return json(res, 429, {
+      error: 'daily_limit',
+      message: `That is ${SEND_LIMIT} messages in 24 hours, the limit set here. It lifts as older ones pass the 24-hour mark.`,
+    })
+  }
+  const { status, body } = await callFanvue(session, `/v1/chats/${chatUuid}/message`, {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify({ text }),
+  })
+  if (status !== 200 && status !== 201) {
+    return json(res, status, readableApiError(status, body, 'write:chat'))
+  }
+  noteSent('message', text.length)
+  json(res, 200, { ok: true, messageUuid: body?.messageUuid ?? null, sentToday: sentToday() })
+}
+
+async function createOnePost(res, input) {
+  if (!needWrite(res, 'write:post', 'Posting')) return
+  if (input?.confirm !== true) {
+    return json(res, 400, { error: 'not_confirmed', message: 'A post goes out only when you press Post or Schedule on it.' })
+  }
+  const audiences = ['subscribers', 'followers-and-subscribers', 'followers-only']
+  const audience = audiences.includes(input?.audience) ? input.audience : null
+  if (!audience) return json(res, 400, { error: 'bad_audience', message: 'Choose who can see the post.' })
+  const text = typeof input?.text === 'string' ? input.text.trim() : ''
+  if (text.length > 5000) return json(res, 400, { error: 'bad_text', message: 'Post text is 5000 characters at most.' })
+  const mediaUuids = Array.isArray(input?.mediaUuids) ? input.mediaUuids.filter((id) => UUID.test(id)).slice(0, 100) : []
+  if (!text && !mediaUuids.length) return json(res, 400, { error: 'empty', message: 'Add text or media.' })
+  const body = { audience }
+  if (text) body.text = text
+  if (mediaUuids.length) body.mediaUuids = mediaUuids
+  if (input?.price !== undefined && input?.price !== null && input.price !== '') {
+    const price = Number(input.price)
+    if (!Number.isFinite(price) || price < 300 || !mediaUuids.length) {
+      return json(res, 400, { error: 'bad_price', message: 'A paid post needs media and a price of at least 3.00 (300 cents).' })
+    }
+    body.price = Math.round(price)
+  }
+  if (input?.publishAt) {
+    const at = Date.parse(input.publishAt)
+    if (!Number.isFinite(at) || at < Date.now() + 60_000 || at > Date.now() + 364 * 86400_000) {
+      return json(res, 400, { error: 'bad_time', message: 'Pick a time between a minute from now and a year ahead.' })
+    }
+    body.publishAt = new Date(at).toISOString()
+  }
+  const { status, body: payload } = await callFanvue(session, '/v1/posts', {
+    method: 'POST',
+    headers: { accept: 'application/json', 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (status !== 200 && status !== 201) {
+    return json(res, status, readableApiError(status, payload, 'write:post'))
+  }
+  noteSent('post', text.length)
+  json(res, 200, { ok: true, uuid: payload?.uuid ?? null, scheduled: Boolean(body.publishAt) })
 }
 
 const server = createServer(async (req, res) => {
@@ -1278,7 +1392,11 @@ const server = createServer(async (req, res) => {
       auth.searchParams.set('client_id', CLIENT_ID)
       auth.searchParams.set('redirect_uri', REDIRECT_URI)
       auth.searchParams.set('response_type', 'code')
-      auth.searchParams.set('scope', [...SYSTEM_SCOPES, ...SCOPES].join(' '))
+      const withWrite = url.searchParams.get('write') === '1'
+      auth.searchParams.set(
+        'scope',
+        [...SYSTEM_SCOPES, ...new Set([...SCOPES.filter((x) => withWrite || !x.startsWith('write:')), ...(withWrite ? WRITE_SCOPES : [])])].join(' '),
+      )
       auth.searchParams.set('state', state)
       auth.searchParams.set('code_challenge', challenge)
       auth.searchParams.set('code_challenge_method', 'S256')
@@ -1376,6 +1494,16 @@ const server = createServer(async (req, res) => {
         saveSession()
       }
       json(res, status, body ?? { error: 'empty_response' })
+      return
+    }
+
+    const sendRoute = path.match(/^\/api\/chats\/([^/]+)\/send$/)
+    if (sendRoute && req.method === 'POST') {
+      await sendOneMessage(res, decodeURIComponent(sendRoute[1]), await readBody(req))
+      return
+    }
+    if (path === '/api/posts/create' && req.method === 'POST') {
+      await createOnePost(res, await readBody(req))
       return
     }
 

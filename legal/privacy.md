@@ -17,7 +17,7 @@
 
 ## What {{PRODUCT_NAME}} does not do
 
-- It does not send messages to fans, change prices or publish posts on your behalf. It is read-only on Fanvue. AI replies are drafts that you copy and send yourself.
+- It does not send messages, change prices or publish posts on its own. It reads by default. If you choose Allow sending and posting, it sends one reply or publishes one post only when you press the button for it. AI replies are drafts that you approve.
 - It does not sell your data, show ads, or use your data or your fans' messages to train AI models.
 
 ## AI drafts

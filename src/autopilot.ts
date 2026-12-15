@@ -185,7 +185,7 @@ export function needsApproval(settings: AiSettings, chat: ChatAi, isTopSpender: 
 /* One sentence about what the AI does at this moment. */
 export function aiSummary(settings: AiSettings) {
   if (!settings.enabled) return 'Off. The AI drafts nothing until you switch it back on.'
-  return 'On. You ask for drafts in the Inbox. Each waits for you, and nothing is sent from this app.'
+  return 'On. You ask for drafts in the Inbox. Each waits for you, and nothing is sent unless you press Send.'
 }
 
 /* True while the day and night cycle holds new replies. */

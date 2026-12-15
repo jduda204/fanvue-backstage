@@ -17,11 +17,21 @@ In the Fanvue Developer Area, create an app and note its **Client ID** and **Cli
 | Where in the Developer Area | Set to |
 |---|---|
 | Authentication, redirect URI | `https://YOUR-DOMAIN/api/auth/callback` (exactly, with https) |
-| Authentication, scopes | Only the read scopes: `read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links` |
+| Authentication, scopes | Read scopes: `read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links`. Also enable `write:chat` and `write:post`: they are requested only from creators who press "Allow sending and posting". Leave them off the app to run read-only. |
 | App type / App URL | Type **External** (called `off_platform` in the API). Set **App URL** to `https://YOUR-DOMAIN`. Saving an App URL removes any embed settings. |
 | Events (webhooks), optional but recommended | URL `https://YOUR-DOMAIN/webhooks/fanvue`. Copy the signing secret into `FANVUE_WEBHOOK_SECRET`. Subscribe to `app.subscription.*`, `app.payment.*`, `app.refund.*`, `app.dispute.*`. |
 
 Menu names follow Fanvue's documentation of 2026-12-15 and may move. See `docs/FANVUE-LISTING.md` for the full list of things Fanvue checks before it lists an app.
+
+## Operator tools
+
+```bash
+docker compose exec backstage node scripts/admin.mjs check            # go-live checklist
+docker compose exec backstage node scripts/admin.mjs users            # creators and status
+docker compose exec backstage node scripts/admin.mjs backup /data/backup.tgz
+```
+
+Restore with the site stopped and an empty data folder: `node scripts/admin.mjs restore backup.tgz`. Keep `SECRET_KEY` separately from backups.
 
 ## 2. Configure
 
@@ -89,7 +99,7 @@ All paid functionality must use **Fanvue Payments**. This site never takes payme
 - Changes are accepted only from your own address (Origin check), and only your own Host name is answered.
 - Each creator runs in a separate process that holds only their own key and folder. The container runs as a non-root user with a read-only file system.
 - AI addresses must be public https (no private network addresses), so one creator cannot make your server call your internal network. `ALLOW_PRIVATE_AI=1` switches this off for a single-owner install.
-- The app is read-only on Fanvue: the requested scopes contain no `write:` permission, and no route sends a message, changes a price or publishes a post.
+- The app reads by default: the sign-in asks for no `write:` scope. A creator can press "Allow sending and posting" in Settings, which adds `write:chat` and `write:post` (enable both on your Fanvue app first). Even then a message or post goes out only on a button press with `confirm: true` for that one item, up to `BACKSTAGE_SEND_LIMIT` (200) per 24 hours. Nothing changes a price.
 
 ## Known limits
 

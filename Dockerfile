@@ -21,6 +21,7 @@ WORKDIR /app
 COPY package.json ./
 COPY server ./server
 COPY legal ./legal
+COPY scripts/admin.mjs ./scripts/admin.mjs
 COPY --from=build /app/dist ./dist
 RUN mkdir -p /data && chown -R node:node /data /app
 USER node

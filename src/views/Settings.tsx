@@ -374,7 +374,7 @@ export default function Settings() {
                     <strong style={{ fontWeight: 600 }}>{fanvue.web ? 'Connected with Fanvue' : 'Connected, API only'}</strong>
                     <p className="hint" style={{ color: 'var(--text-dim)' }}>
                       {fanvue.web
-                        ? 'The token is kept encrypted on the server and refreshes by itself. This app only reads your Fanvue data.'
+                        ? 'The token is kept encrypted on the server and refreshes by itself. Reading is the default. Sending and posting stay off until you switch them on below.'
                         : 'The token stays on this machine and refreshes by itself. No App Store listing, and no charge to the creator.'}
                     </p>
                   </div>
@@ -400,6 +400,26 @@ export default function Settings() {
                       />
                       <KV k="Access token" v={`${Math.round(fanvue.expiresInSeconds / 60)} min left`} />
                       <KV k="App type" v="API only" />
+                    </div>
+                    <div className="alert" style={{ marginTop: 12 }}>
+                      <ShieldCheck size={15} />
+                      <div>
+                        <strong style={{ fontWeight: 600 }}>
+                          {fanvue.canSend || fanvue.canPost ? 'Sending and posting are allowed' : 'Sending and posting are off'}
+                        </strong>
+                        <p className="hint" style={{ color: 'var(--text-dim)' }}>
+                          {fanvue.canSend || fanvue.canPost
+                            ? `A message or a post goes out only when you press Send, Post or Schedule on that one item. Nothing is sent automatically. Sent in the last 24 hours: ${fanvue.sentToday ?? 0} of ${fanvue.sendLimit ?? 200}.`
+                            : 'Turn this on to send an approved reply, or to post and schedule from Posting. You approve it once at Fanvue; you can switch it off by reconnecting.'}
+                        </p>
+                        <div style={{ paddingTop: 8 }}>
+                          {fanvue.canSend || fanvue.canPost ? (
+                            <a className="btn btn--line btn--sm" href="/api/auth/start">Switch off (reconnect read-only)</a>
+                          ) : (
+                            <a className="btn btn--primary btn--sm" href="/api/auth/start?write=1">Allow sending and posting</a>
+                          )}
+                        </div>
+                      </div>
                     </div>
                     <div className="row row--between" style={{ paddingTop: 12 }}>
                       {test === 'ok' ? (

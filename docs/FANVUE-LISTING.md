@@ -38,7 +38,7 @@ Notes from Fanvue's developer documentation (read 2026-12-15): app types, listin
 
 ## Reviewer notes (paste into the submission)
 
-> Open https://YOUR-DOMAIN and choose "Connect with Fanvue" (OAuth 2.0 with PKCE). Approve the read-only permissions, then choose a username and password. The console shows the creator's inbox, fans, vault and posts, read only. AI drafting needs an AI provider key from the creator (Settings, AI); drafts are copied by the creator and never sent by the app. The app requests no write scopes and has no checkout; plans are billed by Fanvue. Data export and account deletion are on the Account page. Support: SUPPORT_EMAIL. Security: SECURITY_EMAIL.
+> Open https://YOUR-DOMAIN and choose "Connect with Fanvue" (OAuth 2.0 with PKCE). Approve the permissions (reading only, unless you also press Allow sending and posting in Settings), then choose a username and password. The console shows the creator's inbox, fans, vault and posts, read only by default. AI drafting needs an AI provider key from the creator (Settings, AI); drafts are sent only when the creator presses Send on one reply and confirms. Write scopes are requested only after the creator presses Allow sending and posting. The app has no checkout; plans are billed by Fanvue. Data export and account deletion are on the Account page. Support: SUPPORT_EMAIL. Security: SECURITY_EMAIL.
 
 ## Things to watch
 
