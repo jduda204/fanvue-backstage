@@ -122,6 +122,8 @@ Write-Host 'Drawing the icon...'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Target 'desktop\make-icon.ps1')
 $icon = Join-Path $Target 'desktop\backstage.ico'
 if (-not (Test-Path $icon)) { Warn 'The icon was not made. The shortcut uses the plain PowerShell icon.' }
+# Windows keeps the old picture of a pinned icon until it is told to look again.
+try { & "$env:SystemRoot\System32\ie4uinit.exe" -show } catch { }
 
 # ------------------------------------------------------------- shortcuts ---
 
