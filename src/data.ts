@@ -119,23 +119,23 @@ const v = (
 })
 
 export const vaultItems: VaultItem[] = [
-  v('V-104', 'Red silk, morning light', 'image', 'L2', 'Studio / December', 12, false, 0, '4.2 MB', ['silk', 'window', 'tease'], 'Dec 09', 'Sitting on the bed edge in red silk, window light from the left, face turned away.', true),
-  v('V-103', 'Balcony, 3 minute clip', 'video', 'L3', 'Studio / December', 34, false, 0, '184 MB', ['balcony', 'night', 'clip'], 'Dec 09', 'Night clip on the balcony, city lights behind, slow pan from shoulders to knees.', true),
-  v('V-102', 'Kitchen morning, set of 4', 'image', 'L2', 'Sets / Domestic', 22, true, 38, '11 MB', ['kitchen', 'set', 'candid'], 'Dec 08', 'Four frame set. Oversized shirt, coffee, close detail shots on hands and collarbone.', false),
-  v('V-101', 'Voice note, goodnight', 'audio', 'L2', 'Voice / Library', null, true, 121, '0.9 MB', ['voice', 'free', 'goodnight'], 'Dec 07', 'Forty second voice note. Cloned voice, warm, slow. Reusable freebie.', false),
-  v('V-100', 'Sheer, hallway mirror', 'image', 'L4', 'Studio / December', 48, false, 0, '5.8 MB', ['mirror', 'sheer', 'hallway'], 'Dec 07', 'Hallway mirror, sheer set, low light, full length. Marked explicit, subscribers only.', true),
-  v('V-099', 'Hotel pool, late', 'video', 'L3', 'Sets / Travel', 55, true, 76, '240 MB', ['pool', 'hotel', 'travel'], 'Dec 06', 'Two minute pool clip, late evening, wet hair, no dialogue.', true),
-  v('V-098', 'Stockings, detail', 'image', 'L3', 'Studio / Archive', 18, true, 92, '3.1 MB', ['detail', 'stockings'], 'Dec 05', 'Close detail, stockings and ankle. Works well as an opener teaser.', false),
-  v('V-097', 'Boudoir series, 6 frames', 'image', 'L3', 'Sets / Boudoir', 40, false, 0, '18 MB', ['boudoir', 'set', 'film'], 'Dec 04', 'Six frame film grain series on the chaise. Best used as a paid set, not singles.', false),
-  v('V-096', 'Gym, post workout', 'image', 'L1', 'Sets / Lifestyle', null, true, 210, '2.9 MB', ['gym', 'sfw', 'lifestyle'], 'Dec 03', 'Safe for work. Sports bra and leggings, mirror selfie. Used for feed posts and free teasers.', false),
-  v('V-095', 'Behind the curtain, teaser', 'image', 'L2', 'Studio / December', null, true, 340, '3.4 MB', ['teaser', 'free', 'curtain'], 'Dec 02', 'Free teaser. Silhouette behind the curtain, nothing revealed. Best conversion on record.', false),
-  v('V-094', 'Birthday set, 9 frames', 'image', 'L3', 'Sets / Events', 32, true, 44, '26 MB', ['birthday', 'set', 'party'], 'Nov 30', 'Nine frames from the birthday shoot. Cake, candles, small dress. Seasonal, repost in a year.', false),
-  v('V-093', 'Shower, 4 minute clip', 'video', 'L4', 'Studio / Archive', 68, true, 51, '410 MB', ['shower', 'clip', 'explicit'], 'Nov 28', 'Four minute shower clip. Explicit. Never send without an interest signal first.', true),
-  v('V-092', 'Sofa, Sunday', 'image', 'L2', 'Sets / Domestic', 14, true, 63, '4.0 MB', ['sofa', 'sunday', 'soft'], 'Nov 26', 'Soft Sunday sofa shot, oversized knit, no makeup note in the caption.', false),
+  v('V-104', 'Linen shirt, morning light', 'image', 'L2', 'Studio / December', 12, false, 0, '4.2 MB', ['linen', 'window', 'morning'], 'Dec 09', 'Sitting on the bed edge in a linen shirt, window light from the left, face turned away.', true),
+  v('V-103', 'Balcony, 3 minute clip', 'video', 'L2', 'Studio / December', 34, false, 0, '184 MB', ['balcony', 'sunrise', 'clip'], 'Dec 09', 'Sunrise clip on the balcony, city lights behind, slow pan across the skyline.', true),
+  v('V-102', 'Kitchen morning, set of 4', 'image', 'L1', 'Sets / Domestic', 22, true, 38, '11 MB', ['kitchen', 'set', 'candid'], 'Dec 08', 'Four frame set. Oversized shirt, coffee, close detail shots on hands and mug.', false),
+  v('V-101', 'Voice note, goodnight', 'audio', 'L1', 'Voice / Library', null, true, 121, '0.9 MB', ['voice', 'free', 'goodnight'], 'Dec 07', 'Forty second voice note. Warm and slow. Reusable freebie.', false),
+  v('V-100', 'Hallway mirror, behind the scenes', 'image', 'L2', 'Studio / December', 48, false, 0, '5.8 MB', ['mirror', 'hallway', 'bts'], 'Dec 07', 'Hallway mirror, low light, full length. Subscribers only.', true),
+  v('V-099', 'Hotel pool, late', 'video', 'L2', 'Sets / Travel', 55, true, 76, '240 MB', ['pool', 'hotel', 'travel'], 'Dec 06', 'Two minute pool clip, late evening, city view, no dialogue.', true),
+  v('V-098', 'Autumn boots, detail', 'image', 'L1', 'Studio / Archive', 18, true, 92, '3.1 MB', ['detail', 'boots'], 'Dec 05', 'Close detail, boots and fallen leaves. Works well as an opener teaser.', false),
+  v('V-097', 'Studio film series, 6 frames', 'image', 'L2', 'Sets / Studio', 40, false, 0, '18 MB', ['studio', 'set', 'film'], 'Dec 04', 'Six frame film grain series on the chaise. Best used as a paid set, not singles.', false),
+  v('V-096', 'Gym, post workout', 'image', 'L1', 'Sets / Lifestyle', null, true, 210, '2.9 MB', ['gym', 'sfw', 'lifestyle'], 'Dec 03', 'Safe for work. Activewear mirror selfie. Used for feed posts and free teasers.', false),
+  v('V-095', 'Behind the curtain, teaser', 'image', 'L1', 'Studio / December', null, true, 340, '3.4 MB', ['teaser', 'free', 'curtain'], 'Dec 02', 'Free teaser. Silhouette behind the curtain. Best conversion on record.', false),
+  v('V-094', 'Birthday set, 9 frames', 'image', 'L1', 'Sets / Events', 32, true, 44, '26 MB', ['birthday', 'set', 'party'], 'Nov 30', 'Nine frames from the birthday shoot. Cake, candles, party dress. Seasonal, repost in a year.', false),
+  v('V-093', 'Studio tour, 4 minute clip', 'video', 'L1', 'Studio / Archive', 68, true, 51, '410 MB', ['studio', 'tour', 'clip'], 'Nov 28', 'Four minute tour of the studio and the lighting rig. Good for new subscribers.', true),
+  v('V-092', 'Sofa, Sunday', 'image', 'L1', 'Sets / Domestic', 14, true, 63, '4.0 MB', ['sofa', 'sunday', 'soft'], 'Nov 26', 'Soft Sunday sofa shot, oversized knit, no makeup note in the caption.', false),
   v('V-091', 'Airport lounge, candid', 'image', 'L1', 'Sets / Travel', null, true, 148, '3.2 MB', ['travel', 'candid', 'sfw'], 'Nov 24', 'Candid in the airport lounge, sunglasses, coffee. Safe for work, good for stories.', false),
-  v('V-090', 'Late call, audio', 'audio', 'L3', 'Voice / Library', 9, false, 0, '1.6 MB', ['voice', 'call', 'audio'], 'Nov 22', 'Ninety second audio styled as a late night call. Reusable per fan with a name swap.', true),
-  v('V-089', 'Silk robe, back turned', 'image', 'L3', 'Studio / December', 26, false, 0, '4.6 MB', ['silk', 'robe', 'back'], 'Nov 21', 'Back turned, robe slipping off one shoulder. Face not visible, so it works for any persona.', true),
-  v('V-088', 'Bath, candles', 'image', 'L4', 'Studio / Archive', 44, true, 29, '6.2 MB', ['bath', 'candles', 'explicit'], 'Nov 19', 'Bath with candles, explicit. High price point, low volume. Use for VIP only.', true),
+  v('V-090', 'Late call, audio', 'audio', 'L1', 'Voice / Library', 9, false, 0, '1.6 MB', ['voice', 'call', 'audio'], 'Nov 22', 'Ninety second audio styled as a late night call. Reusable per fan with a name swap.', true),
+  v('V-089', 'Linen shirt, back turned', 'image', 'L2', 'Studio / December', 26, false, 0, '4.6 MB', ['linen', 'shirt', 'back'], 'Nov 21', 'Back turned, looking out of the window. Face not visible, so it works for any persona.', true),
+  v('V-088', 'Candlelit dinner table', 'image', 'L1', 'Studio / Archive', 44, true, 29, '6.2 MB', ['dinner', 'candles', 'table'], 'Nov 19', 'Candlelit dinner table setup. Higher price point, low volume. Use for VIP only.', true),
   v('V-087', 'Studio, contact sheet', 'image', 'L1', 'Studio / Archive', null, false, 0, '8.8 MB', ['contact', 'sheet', 'sfw'], 'Nov 18', 'Contact sheet of 12 safe frames used for carousel grouping tests.', false),
 ]
 
@@ -200,7 +200,7 @@ export const threads: Thread[] = [
     status: 'AI replying, natural pace',
     messages: [
       { id: 'm1', from: 'fan', text: 'morning. still thinking about that balcony clip you mentioned', time: '9:02' },
-      { id: 'm2', from: 'ai', text: 'you would be. I shot it at 2am in just the robe, the city was still awake', time: '9:04', meta: 'natural pace · 9.2s' },
+      { id: 'm2', from: 'ai', text: 'you would be. I filmed it at sunrise on the balcony, the city was still waking up', time: '9:04', meta: 'natural pace · 9.2s' },
       { id: 'm3', from: 'fan', text: 'can I see it', time: '9:05' },
       { id: 'm4', from: 'ai', text: 'since it is you. I kept the long version for people who actually watch them twice', time: '9:07', meta: 'buying signal detected' },
       { id: 'm5', from: 'offer', text: 'Balcony, 3 minute clip', time: '9:07', price: 34, meta: 'unlocked 12 times' },
@@ -225,8 +225,8 @@ export const threads: Thread[] = [
     needs: 'approval',
     status: 'Offer drafted, needs review',
     messages: [
-      { id: 'm1', from: 'fan', text: 'the bath one. how much', time: '9:20' },
-      { id: 'm2', from: 'ai', text: 'I do not send that one often. $44 and it stays between us', time: '9:21', meta: 'draft, above $20 threshold' },
+      { id: 'm1', from: 'fan', text: 'the dinner one. how much', time: '9:20' },
+      { id: 'm2', from: 'ai', text: 'I do not share that one often. $44 for the full set', time: '9:21', meta: 'draft, above $20 threshold' },
     ],
   },
   {
@@ -283,14 +283,14 @@ export type Post = {
 export const posts: Post[] = [
   { id: 'P-1', day: 1, time: '21:00', title: 'Kitchen morning, frame 1', audience: 'Public', price: null, state: 'posted', byAI: false, likes: 812, comments: 64, revenue: 0 },
   { id: 'P-2', day: 2, time: '20:30', title: 'Behind the curtain teaser', audience: 'Public', price: null, state: 'posted', byAI: true, likes: 1_244, comments: 118, revenue: 0 },
-  { id: 'P-3', day: 4, time: '22:00', title: 'Boudoir set, opener', audience: 'Subscribers', price: 12, state: 'posted', byAI: true, likes: 604, comments: 41, revenue: 388 },
+  { id: 'P-3', day: 4, time: '22:00', title: 'Studio day, opener', audience: 'Subscribers', price: 12, state: 'posted', byAI: true, likes: 604, comments: 41, revenue: 388 },
   { id: 'P-4', day: 5, time: '21:15', title: 'Sofa, Sunday', audience: 'Subscribers', price: 14, state: 'posted', byAI: true, likes: 522, comments: 37, revenue: 296 },
   { id: 'P-5', day: 6, time: '19:45', title: 'Airport lounge candid', audience: 'Public', price: null, state: 'posted', byAI: false, likes: 690, comments: 52, revenue: 0 },
   { id: 'P-6', day: 7, time: '23:00', title: 'Hotel pool clip', audience: 'Subscribers', price: 55, state: 'posted', byAI: true, likes: 388, comments: 61, revenue: 715 },
-  { id: 'P-7', day: 8, time: '20:00', title: 'Stockings detail', audience: 'Subscribers', price: 18, state: 'posted', byAI: true, likes: 455, comments: 29, revenue: 342 },
-  { id: 'P-8', day: 9, time: '21:30', title: 'Silk robe, back turned', audience: 'Subscribers', price: 26, state: 'posted', byAI: true, likes: 611, comments: 48, revenue: 494 },
+  { id: 'P-7', day: 8, time: '20:00', title: 'Autumn boots, detail', audience: 'Subscribers', price: 18, state: 'posted', byAI: true, likes: 455, comments: 29, revenue: 342 },
+  { id: 'P-8', day: 9, time: '21:30', title: 'Linen shirt, back turned', audience: 'Subscribers', price: 26, state: 'posted', byAI: true, likes: 611, comments: 48, revenue: 494 },
   { id: 'P-9', day: 10, time: '21:40', title: 'Late call, audio teaser', audience: 'Subscribers', price: null, state: 'scheduled', byAI: true },
-  { id: 'P-10', day: 11, time: '20:20', title: 'Hallway mirror, subscribers only', audience: 'Subscribers', price: 48, state: 'scheduled', byAI: true },
+  { id: 'P-10', day: 11, time: '20:20', title: 'Hallway mirror, behind the scenes', audience: 'Subscribers', price: 48, state: 'scheduled', byAI: true },
   { id: 'P-11', day: 12, time: '19:30', title: 'Gym, post workout', audience: 'Public', price: null, state: 'scheduled', byAI: false },
   { id: 'P-12', day: 13, time: '22:10', title: 'Birthday set, reward', audience: 'Trial', price: null, state: 'draft', byAI: true },
   { id: 'P-13', day: 14, time: '21:00', title: 'Balcony clip, full', audience: 'Subscribers', price: 34, state: 'scheduled', byAI: true },
@@ -324,8 +324,8 @@ export type ShopItem = {
 
 export const shopItems: ShopItem[] = [
   { id: 'S-1', title: 'The Balcony Clip', price: 34, style: 'locked', category: 'Videos', views: 1_842, requests: 96, state: 'Published', cover: 0 },
-  { id: 'S-2', title: 'Silk, 12 Frames', price: 26, style: 'splash', category: 'Photos', views: 1_204, requests: 71, state: 'Published', cover: 2 },
-  { id: 'S-3', title: 'Boudoir, Film Set', price: 40, style: 'veil', category: 'Photos', views: 986, requests: 58, state: 'Published', cover: 4 },
+  { id: 'S-2', title: 'Linen, 12 Frames', price: 26, style: 'splash', category: 'Photos', views: 1_204, requests: 71, state: 'Published', cover: 2 },
+  { id: 'S-3', title: 'Studio, Film Set', price: 40, style: 'veil', category: 'Photos', views: 986, requests: 58, state: 'Published', cover: 4 },
   { id: 'S-4', title: 'Goodnight, Voice Note', price: null, style: 'polaroid', category: 'Audio', views: 640, requests: 132, state: 'Published', cover: 6 },
   { id: 'S-5', title: 'Hotel Pool, Late', price: 55, style: 'full', category: 'Videos', views: 1_512, requests: 84, state: 'Published', cover: 1 },
   { id: 'S-6', title: 'Year End Set', price: 40, style: 'locked', category: 'Photos', views: 0, requests: 0, state: 'Draft', cover: 3 },
@@ -348,10 +348,10 @@ export type Offer = {
 
 export const offers: Offer[] = [
   { id: 'O-1', name: 'The Balcony Clip', price: 34, media: 1, folder: 'Studio / December', sold: 38, revenue: 1_292, unlockRate: 41, state: 'Live', teaser: 'Blurred first frame with the city behind' },
-  { id: 'O-2', name: 'Boudoir Film Set', price: 40, media: 6, folder: 'Sets / Boudoir', sold: 22, revenue: 880, unlockRate: 28, state: 'Live', teaser: 'One free frame from the set' },
+  { id: 'O-2', name: 'Studio Film Set', price: 40, media: 6, folder: 'Sets / Studio', sold: 22, revenue: 880, unlockRate: 28, state: 'Live', teaser: 'One free frame from the set' },
   { id: 'O-3', name: 'Hotel Pool, Late', price: 55, media: 1, folder: 'Sets / Travel', sold: 13, revenue: 715, unlockRate: 22, state: 'Live', teaser: 'Half second loop' },
-  { id: 'O-4', name: 'Shower Clip, VIP', price: 68, media: 1, folder: 'Studio / Archive', sold: 9, revenue: 612, unlockRate: 34, state: 'Paused', teaser: 'No teaser, VIP only' },
-  { id: 'O-5', name: 'Silk Robe Single', price: 26, media: 1, folder: 'Studio / December', sold: 19, revenue: 494, unlockRate: 31, state: 'Live', teaser: 'Crop above the shoulder' },
+  { id: 'O-4', name: 'Studio Tour, VIP', price: 68, media: 1, folder: 'Studio / Archive', sold: 9, revenue: 612, unlockRate: 34, state: 'Paused', teaser: 'No teaser, VIP only' },
+  { id: 'O-5', name: 'Linen Shirt Single', price: 26, media: 1, folder: 'Studio / December', sold: 19, revenue: 494, unlockRate: 31, state: 'Live', teaser: 'Crop above the shoulder' },
 ]
 
 export const drops = [
@@ -426,7 +426,7 @@ export const checklist = [
   { state: 'done' as const, title: 'Fanvue account connected', body: 'API only. OAuth granted: chats, media, posts and insights. No password is shared.', action: 'Manage' },
   { state: 'done' as const, title: 'Persona ready', body: 'Readiness 8.4 of 10. Voice examples and rules saved.', action: 'Edit' },
   { state: 'done' as const, title: 'Vault synced', body: '18 items, 21 minutes ago. 2 items removed on Fanvue, hidden here.', action: 'Review' },
-  { state: 'warn' as const, title: '2 offers are paused', body: 'Shower Clip and Year End Bundle are paused and will not send.', action: 'Resume' },
+  { state: 'warn' as const, title: '2 offers are paused', body: 'Studio Tour and Year End Bundle are paused and will not send.', action: 'Resume' },
   { state: 'done' as const, title: 'Paid content sells inside Fanvue', body: 'PPV messages carry the price and Fanvue takes the payment. This app charges creators nothing.', action: 'Review' },
   { state: 'done' as const, title: 'Reply engine on', body: '214 chats in autopilot. Approval over $20.', action: 'Settings' },
   { state: 'todo' as const, title: 'AI disclosure not set', body: 'Nothing is sent to fans when they ask if they are talking to AI.', action: 'Set up' },
@@ -443,7 +443,7 @@ export const activity = [
   { id: 'a1', who: 'Daniel R.', line: 'unlocked The Balcony Clip', amount: 34, time: '2 min ago', kind: 'sale' as const },
   { id: 'a2', who: 'AI', line: 'drafted an offer for Kai L. and is waiting for your review', amount: null, time: '8 min ago', kind: 'review' as const },
   { id: 'a3', who: 'Jonas B.', line: 'asked if he is talking to AI. Chat held and handed to you', amount: null, time: '21 min ago', kind: 'escalation' as const },
-  { id: 'a4', who: 'Elliot P.', line: 'bought Boudoir Film Set', amount: 40, time: '34 min ago', kind: 'sale' as const },
+  { id: 'a4', who: 'Elliot P.', line: 'bought Studio Film Set', amount: 40, time: '34 min ago', kind: 'sale' as const },
   { id: 'a5', who: 'Vault', line: 'sync finished: 3 added, 1 updated, 2 hidden', amount: null, time: '41 min ago', kind: 'system' as const },
   { id: 'a6', who: 'Tom H.', line: 'started a free trial from the curtain teaser', amount: null, time: '1 h ago', kind: 'growth' as const },
   { id: 'a7', who: 'AI', line: 'sent a second short reply to Marc T. after 9s', amount: null, time: '1 h ago', kind: 'ai' as const },

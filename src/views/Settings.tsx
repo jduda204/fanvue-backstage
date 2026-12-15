@@ -35,6 +35,7 @@ import { checkStoreUrl, saveStoreUrl, useStoreUrl } from '../prefs'
 import { inQuietHours, useAiSettings, type AiSettings } from '../autopilot'
 import { useStoredState } from '../stored'
 import { AiConnection } from '../components/AiConnection'
+import { WebAccount } from '../components/WebAccount'
 import { clearDrafts, removeAccountDrafts } from '../drafts'
 import { go } from '../nav'
 
@@ -343,6 +344,7 @@ export default function Settings() {
         {tab === 'accounts' ? (
           <div className="split">
             <div className="stack stack--lg">
+              <WebAccount />
               {fanvueError ? (
                 <div className="alert alert--rouge">
                   <AlertTriangle size={15} />
@@ -369,10 +371,11 @@ export default function Settings() {
                 <div className="alert">
                   <ShieldCheck size={15} />
                   <div>
-                    <strong style={{ fontWeight: 600 }}>Connected, API only</strong>
+                    <strong style={{ fontWeight: 600 }}>{fanvue.web ? 'Connected with Fanvue' : 'Connected, API only'}</strong>
                     <p className="hint" style={{ color: 'var(--text-dim)' }}>
-                      The token stays on this machine and refreshes by itself. No App Store listing, and no
-                      charge to the creator.
+                      {fanvue.web
+                        ? 'The token is kept encrypted on the server and refreshes by itself. This app only reads your Fanvue data.'
+                        : 'The token stays on this machine and refreshes by itself. No App Store listing, and no charge to the creator.'}
                     </p>
                   </div>
                 </div>
@@ -573,7 +576,7 @@ export default function Settings() {
             <div className="stack stack--lg">
               <Panel
                 title="Stored data"
-                hint="One file on this machine, kept under the connected account"
+                hint={fanvue?.web ? 'Encrypted on the server, kept under the connected account' : 'One file on this machine, kept under the connected account'}
                 actions={
                   <Badge tone={dataFile?.exists ? 'jade' : 'quiet'}>
                     {dataFile?.exists ? 'Saved' : 'Empty'}
@@ -581,7 +584,9 @@ export default function Settings() {
                 }
               >
                 <div className="panel panel--plain" style={{ padding: '2px 14px' }}>
-                  <KV k="File" v={dataFile?.location?.file ?? dataFile?.file ?? '.backstage-data.json'} />
+                  {fanvue?.web ? null : (
+                    <KV k="File" v={dataFile?.location?.file ?? dataFile?.file ?? '.backstage-data.json'} />
+                  )}
                   <KV k="Account" v={dataFile?.current?.name ?? dataFile?.current?.handle ?? dash} />
                   <KV
                     k="Last read"
@@ -615,6 +620,8 @@ export default function Settings() {
                   data, and fills the file again when it connects.
                 </p>
 
+                {fanvue?.web ? null : (
+                  <>
                 <hr className="rule" />
                 <Field
                   label="File location"
@@ -662,6 +669,8 @@ export default function Settings() {
                       ? `Saved folder: ${dataFile.location.dir}`
                       : `Saved folder: the app folder (${dataFile?.location?.defaultFile ?? '.backstage-data.json'}).`}
                   </p>
+                )}
+                  </>
                 )}
               </Panel>
 

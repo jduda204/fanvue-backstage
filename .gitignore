@@ -13,11 +13,15 @@ desktop/backstage.ico
 .fanvue-session.json.*
 .backstage-data.json.*
 .backstage-settings.json.*
+.backstage-ai.json
+.backstage-ai.json.*
 
 # Screenshots can show real fan names and messages
 shots/
 
 # Local backup archives
 *.tar.gz
-.backstage-ai.json
-.backstage-ai.json.*
+
+# Web edition data
+data-web/
+.env.web

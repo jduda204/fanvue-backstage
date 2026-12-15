@@ -3,7 +3,45 @@
    It writes text and hands it back. Nothing here can send a message to a fan.
    The key stays in a file on this machine and is never given to the browser. */
 
+import { lookup } from 'node:dns/promises'
+import { isIP } from 'node:net'
+
 const TIMEOUT_MS = 90_000
+
+/* On a shared web host the AI address is typed by a stranger, and this server
+   makes the call. It must not be able to reach the host's own network. */
+/* A private deployment (one owner, a model on the same network) can switch this off. */
+const WEB = process.env.BACKSTAGE_WEB === '1' && process.env.BACKSTAGE_ALLOW_PRIVATE_AI !== '1'
+
+export function isPrivateAddress(address) {
+  const a = String(address).replace(/^\[|\]$/g, '').toLowerCase()
+  if (isIP(a) === 4) {
+    const [p, q] = a.split('.').map(Number)
+    return (
+      p === 0 || p === 10 || p === 127 || p >= 224 ||
+      (p === 100 && q >= 64 && q <= 127) ||
+      (p === 169 && q === 254) ||
+      (p === 172 && q >= 16 && q <= 31) ||
+      (p === 192 && q === 168) ||
+      (p === 192 && q === 0)
+    )
+  }
+  if (isIP(a) === 6) {
+    if (a === '::' || a === '::1') return true
+    if (a.startsWith('::ffff:')) return isPrivateAddress(a.slice(7))
+    return /^f[cd]/.test(a) || /^fe[89ab]/.test(a)
+  }
+  return false
+}
+
+async function assertPublicHost(hostname) {
+  const host = hostname.replace(/^\[|\]$/g, '')
+  const found = isIP(host) ? [{ address: host }] : await lookup(host, { all: true }).catch(() => [])
+  if (!found.length) throw new AiError(`The address ${hostname} did not resolve.`)
+  if (found.some((entry) => isPrivateAddress(entry.address))) {
+    throw new AiError('That address points inside a private network. Use your provider\'s public https address.')
+  }
+}
 
 /* Plain http is for a model on this computer or this network only. Anywhere
    else the key and the chat would travel unencrypted. */
@@ -30,6 +68,13 @@ export function cleanBaseUrl(input) {
   }
   if (url.username || url.password || url.search || url.hash) {
     return { error: 'Leave sign-in details and ? parts out of the address. The key has its own box.' }
+  }
+  if (WEB) {
+    const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    if (url.protocol !== 'https:') return { error: 'Use an https:// address. Local models are available in the desktop app.' }
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || !host.includes('.') && !isIP(host) || isPrivateAddress(host)) {
+      return { error: 'Use your provider\'s public https address. Local and private addresses are available in the desktop app.' }
+    }
   }
   if (url.protocol === 'http:' && !isLocalHost(url.hostname)) {
     return { error: 'Use https:// for an address outside this computer and network.' }
@@ -60,6 +105,7 @@ export class AiError extends Error {}
 async function call(config, path, body) {
   let res
   try {
+    if (WEB) await assertPublicHost(new URL(config.baseUrl).hostname)
     res = await fetch(`${config.baseUrl}${path}`, {
       method: body ? 'POST' : 'GET',
       headers: {
@@ -72,6 +118,7 @@ async function call(config, path, body) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
   } catch (error) {
+    if (error instanceof AiError) throw error
     throw new AiError(
       error?.name === 'TimeoutError'
         ? 'The AI provider did not answer in time.'

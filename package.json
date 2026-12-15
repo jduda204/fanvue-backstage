@@ -1,7 +1,7 @@
 {
   "name": "fanvue-backstage",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,7 +10,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "node --test test/server.test.mjs"
+    "test": "node --test test/server.test.mjs test/web.test.mjs",
+    "web": "node server/web.mjs",
+    "demo": "node scripts/demo.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.469.0",

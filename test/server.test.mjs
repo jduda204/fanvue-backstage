@@ -18,7 +18,7 @@ let nextPort = 5600
 async function start({ seats = ['alice', 'bob'], expired = false, files = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'backstage-'))
   mkdirSync(join(dir, 'server'))
-  for (const file of ['index.mjs', 'ai.mjs']) copyFileSync(join(HERE, '..', 'server', file), join(dir, 'server', file))
+  for (const file of ['index.mjs', 'ai.mjs', 'seal.mjs']) copyFileSync(join(HERE, '..', 'server', file), join(dir, 'server', file))
   const accounts = Object.fromEntries(
     seats.map((name, i) => [
       name,

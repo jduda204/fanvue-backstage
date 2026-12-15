@@ -1,6 +1,7 @@
 /* The one AI connection: any provider or local model that speaks the
    OpenAI chat format. The key goes to the local server and stays there. */
 
+import { useFanvueAuth } from '../auth'
 import { useEffect, useState } from 'react'
 import { Badge, Btn, Field, Panel } from './ui'
 import { apiGet, apiPost } from '../live'
@@ -21,6 +22,9 @@ const PRESETS = [
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 export function AiConnection() {
+  const { state: authState } = useFanvueAuth()
+  /* Local models are reachable from the desktop app only. */
+  const presets = authState?.web ? PRESETS.filter(([, address]) => address.startsWith('https:')) : PRESETS
   const [saved, setSaved] = useState<Config | null>(null)
   const [baseUrl, setBaseUrl] = useState('')
   const [model, setModel] = useState('')
@@ -71,7 +75,7 @@ export function AiConnection() {
     >
       <div className="stack">
         <div className="row row--wrap" style={{ gap: 6 }}>
-          {PRESETS.map(([name, address]) => (
+          {presets.map(([name, address]) => (
             <Btn
               key={name}
               size="sm"

@@ -47,10 +47,23 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isSealed, seal, unseal } from './seal.mjs'
 import { AiError, buildPrompt, complete, listModels, nextConfig, publicConfig, readDraft } from './ai.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const DIST = join(ROOT, 'dist')
+
+/* Web mode: this process serves one creator behind the web gateway
+   (server/web.mjs). Their files live in their own folder, the tokens are
+   encrypted at rest, and the routes that reach the host machine are shut. */
+const WEB = process.env.BACKSTAGE_WEB === '1'
+const DATA_ROOT = process.env.BACKSTAGE_DATA_DIR ? resolve(process.env.BACKSTAGE_DATA_DIR) : ROOT
+const SEAL_KEY = process.env.BACKSTAGE_SEAL_KEY || ''
+const INTERNAL_TOKEN = process.env.BACKSTAGE_INTERNAL_TOKEN || ''
+if (WEB && !SEAL_KEY) {
+  console.log('Web mode needs BACKSTAGE_SEAL_KEY.')
+  process.exit(1)
+}
 
 function loadEnv() {
   try {
@@ -75,9 +88,9 @@ const APP_ORIGIN = (process.env.APP_ORIGIN || 'http://127.0.0.1:5183').replace(/
 const REDIRECT_URI = process.env.FANVUE_REDIRECT_URI || `${APP_ORIGIN}/api/auth/callback`
 const CLIENT_ID = process.env.FANVUE_CLIENT_ID || ''
 const CLIENT_SECRET = process.env.FANVUE_CLIENT_SECRET || ''
-const API = 'https://api.fanvue.com'
+const API = process.env.FANVUE_API_BASE || 'https://api.fanvue.com'
 const API_VERSION = '2025-06-26'
-const AUTH = 'https://auth.fanvue.com'
+const AUTH = process.env.FANVUE_AUTH_BASE || 'https://auth.fanvue.com'
 const SETTINGS = `${APP_ORIGIN}/#settings`
 
 /* Ask for the least this console needs. Every scope must also be enabled on
@@ -126,15 +139,15 @@ let lastError = null
 
 /* Where the session survives a restart. Outside the repo's tracked files,
    and removed on disconnect. */
-const SESSION_FILE = join(ROOT, '.fanvue-session.json')
+const SESSION_FILE = join(DATA_ROOT, '.fanvue-session.json')
 
 /* The AI address, model and key. Its own file, so the key sits apart from the
    settings, readable by this user only, gitignored and never sent out. */
-const AI_FILE = join(ROOT, '.backstage-ai.json')
+const AI_FILE = join(DATA_ROOT, '.backstage-ai.json')
 
 function loadAi() {
   try {
-    const saved = JSON.parse(readFileSync(AI_FILE, 'utf8'))
+    const saved = readJson(AI_FILE)
     return {
       baseUrl: typeof saved?.baseUrl === 'string' ? saved.baseUrl : '',
       model: typeof saved?.model === 'string' ? saved.model : '',
@@ -148,7 +161,7 @@ function loadAi() {
 
 /* The app's own settings: the data folder picked in Settings, and the sync
    timer. Gitignored, and not copied by the installer. */
-const SETTINGS_FILE = join(ROOT, '.backstage-settings.json')
+const SETTINGS_FILE = join(DATA_ROOT, '.backstage-settings.json')
 const DATA_NAME = '.backstage-data.json'
 let settings = loadSettings()
 
@@ -168,8 +181,8 @@ function sanitizeSlug(value) {
 
 /* Write beside the file, then swap. A crash or a full disk part way through
    leaves the old file whole. */
-function writeJson(file, value) {
-  const text = JSON.stringify(value, null, 2)
+function writeJson(file, value, sealed = false) {
+  const text = sealed && SEAL_KEY ? seal(value, SEAL_KEY) : JSON.stringify(value, null, 2)
   const temp = `${file}.tmp`
   try {
     writeFileSync(temp, text, { mode: 0o600 })
@@ -179,6 +192,13 @@ function writeJson(file, value) {
     rmSync(temp, { force: true })
     writeFileSync(file, text, { mode: 0o600 })
   }
+}
+
+/* Reads a file written by writeJson. A sealed file needs the key. */
+function readJson(file) {
+  const parsed = JSON.parse(readFileSync(file, 'utf8'))
+  if (isSealed(parsed)) return unseal(parsed, SEAL_KEY)
+  return parsed
 }
 
 /* A file that is there but cannot be read is set aside, never written over. */
@@ -344,7 +364,7 @@ ${rows}
 /* The folder picked in Settings, or the app folder until one is picked. One
    folder holds the data of every account this install has. */
 function dataFile() {
-  return settings.dataDir ? join(settings.dataDir, DATA_NAME) : join(ROOT, DATA_NAME)
+  return settings.dataDir ? join(settings.dataDir, DATA_NAME) : join(DATA_ROOT, DATA_NAME)
 }
 
 /* Everything the app reads from Fanvue is also written to this file, with the
@@ -357,7 +377,7 @@ const syncState = { syncing: false, lastSync: null, lastError: null, counts: nul
 
 function loadCollected() {
   try {
-    const saved = JSON.parse(readFileSync(dataFile(), 'utf8'))
+    const saved = readJson(dataFile())
     if (saved?.accounts && typeof saved.accounts === 'object') return saved
   } catch {
     /* no file yet: a fresh install starts empty */
@@ -368,7 +388,7 @@ function loadCollected() {
 
 function saveCollected() {
   try {
-    writeJson(dataFile(), collected)
+    writeJson(dataFile(), collected, true)
     return true
   } catch (error) {
     console.log('Could not save collected data:', String(error?.message || error))
@@ -486,7 +506,7 @@ function storeSummary() {
       file: dataFile(),
       name: DATA_NAME,
       dir: settings.dataDir,
-      defaultFile: join(ROOT, DATA_NAME),
+      defaultFile: join(DATA_ROOT, DATA_NAME),
     },
     sync: {
       syncing: syncState.syncing,
@@ -634,7 +654,7 @@ function applyDataDir(dir) {
   /* Data already in the picked folder stays: only accounts this run has not
      seen are read in. */
   try {
-    const other = JSON.parse(readFileSync(dataFile(), 'utf8'))
+    const other = readJson(dataFile())
     for (const [key, entry] of Object.entries(other?.accounts ?? {})) {
       if (!collected.accounts[key]) collected.accounts[key] = entry
     }
@@ -780,7 +800,7 @@ function saveSession() {
     return
   }
   try {
-    writeJson(SESSION_FILE, { version: 2, active: activeKey, primary: primaryKey, accounts })
+    writeJson(SESSION_FILE, { version: 2, active: activeKey, primary: primaryKey, accounts }, true)
   } catch (error) {
     console.log('Could not save the session:', String(error?.message || error))
   }
@@ -797,7 +817,7 @@ function clearSessionFile() {
 function loadSession() {
   let saved = null
   try {
-    saved = JSON.parse(readFileSync(SESSION_FILE, 'utf8'))
+    saved = readJson(SESSION_FILE)
   } catch {
     setAside(SESSION_FILE)
     return null
@@ -1137,7 +1157,8 @@ async function fetchProfile(seat) {
 
 function statusBody() {
   return {
-    appType: 'api_only',
+    appType: WEB ? 'off_platform' : 'api_only',
+    web: WEB,
     configured,
     connected: Boolean(session?.access),
     redirectUri: REDIRECT_URI,
@@ -1209,6 +1230,24 @@ const server = createServer(async (req, res) => {
 
     if (foreignChange(req)) {
       json(res, 403, { error: 'bad_origin', message: `Changes are accepted from ${APP_ORIGIN} only.` })
+      return
+    }
+
+    /* Web mode only: the gateway asks what plan the creator holds. It is the
+       one caller that knows the token; a browser never gets here, because the
+       gateway does not forward /api/internal/. */
+    if (path === '/api/internal/subscription' && WEB) {
+      if (!INTERNAL_TOKEN || req.headers['x-internal-token'] !== INTERNAL_TOKEN) {
+        json(res, 403, { error: 'forbidden' })
+        return
+      }
+      const appUuid = String(url.searchParams.get('app') ?? '')
+      if (!/^[0-9a-f-]{36}$/i.test(appUuid) || !session) {
+        json(res, 400, { error: 'bad_request' })
+        return
+      }
+      const { status, body } = await apiGet(`/apps/${appUuid}/subscription/me`, session)
+      json(res, 200, { status, body })
       return
     }
 
@@ -1458,6 +1497,10 @@ const server = createServer(async (req, res) => {
     }
 
     if (path === '/api/store/location' && req.method === 'POST') {
+      if (WEB) {
+        json(res, 403, { error: 'not_available', message: 'The data folder is managed by the host in the web app.' })
+        return
+      }
       const body = await readBody(req)
       const picked = chooseDataDir(body?.dir)
       if (picked.error) {
@@ -1576,7 +1619,7 @@ const server = createServer(async (req, res) => {
         json(res, 400, { error: 'bad_address', message: saved.error })
         return
       }
-      writeJson(AI_FILE, saved.config)
+      writeJson(AI_FILE, saved.config, true)
       json(res, 200, publicConfig(saved.config))
       return
     }

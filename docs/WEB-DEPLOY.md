@@ -1,0 +1,98 @@
+# Backstage web edition: install and run
+
+The web edition is one shared site for many creators. A creator opens your address, chooses **Connect with Fanvue**, approves the permissions, then picks a username and password. Later visits use the username and password. Every creator's data is kept apart (own process, own folder, own encryption key).
+
+The desktop app (Windows tray app, `install.cmd`) is unchanged and still works. This guide is only for the web edition.
+
+## What you need
+
+- A server or PC that runs Docker (or Node 22+).
+- A domain name with HTTPS. Fanvue requires HTTPS on every page and redirect address of a listed app. The domain is one setting (`PUBLIC_URL`), so you can start with a placeholder and change it later.
+- A Fanvue app from the Fanvue Developer Area (free to create).
+
+## 1. Create the Fanvue app
+
+In the Fanvue Developer Area, create an app and note its **Client ID** and **Client Secret**. Then, on the app:
+
+| Where in the Developer Area | Set to |
+|---|---|
+| Authentication, redirect URI | `https://YOUR-DOMAIN/api/auth/callback` (exactly, with https) |
+| Authentication, scopes | Only the read scopes: `read:self read:creator read:chat read:fan read:media read:post read:insights read:tracking_links` |
+| App type / App URL | Type **External** (called `off_platform` in the API). Set **App URL** to `https://YOUR-DOMAIN`. Saving an App URL removes any embed settings. |
+| Events (webhooks), optional but recommended | URL `https://YOUR-DOMAIN/webhooks/fanvue`. Copy the signing secret into `FANVUE_WEBHOOK_SECRET`. Subscribe to `app.subscription.*`, `app.payment.*`, `app.refund.*`, `app.dispute.*`. |
+
+Menu names follow Fanvue's documentation of 2026-12-15 and may move. See `docs/FANVUE-LISTING.md` for the full list of things Fanvue checks before it lists an app.
+
+## 2. Configure
+
+```bash
+cp .env.web.example .env.web
+openssl rand -hex 32          # paste the result into SECRET_KEY
+```
+
+Fill in `PUBLIC_URL`, `FANVUE_CLIENT_ID`, `FANVUE_CLIENT_SECRET`, `SECRET_KEY`, and your company and support addresses. Every setting is explained in `.env.web.example`.
+
+**Keep a copy of `SECRET_KEY`.** It encrypts the stored Fanvue tokens, saved Fanvue data and AI keys. If it is lost, creators have to sign in with Fanvue again (their usernames and passwords still work, but their saved data cannot be read).
+
+## 3. Run with Docker
+
+```bash
+docker compose up -d --build
+```
+
+The site listens on port 8080. Data is in the Docker volume `backstage-data` (mounted at `/data`).
+
+For HTTPS with a certificate that renews itself, use the built-in Caddy profile. Point your domain's DNS at the server, then:
+
+```bash
+SITE_DOMAIN=app.example.com docker compose --profile https up -d --build
+```
+
+Already have a reverse proxy (nginx, Traefik, Cloudflare Tunnel)? Send it to port 8080 and keep `TRUST_PROXY=1` so the real visitor address is used for rate limits. Make sure the proxy sets `X-Forwarded-For` and does not let visitors set it themselves.
+
+Without Docker: `npm ci && npm run build && node server/web.mjs` (reads `.env.web` or the real environment).
+
+## 4. Check it
+
+1. Open `https://YOUR-DOMAIN/healthz`. It answers `{"ok":true,...}`.
+2. Open the site, choose **Connect with Fanvue**, approve, choose a username and password.
+3. The inbox, fans and vault fill from your Fanvue account.
+4. Open `/privacy` and `/terms`. Edit `legal/*.md` first (see below).
+
+## Plans and money
+
+All paid functionality must use **Fanvue Payments**. This site never takes payment and has no checkout of its own.
+
+- Create your plans in the Developer Area (Store listing, Pricing). Fanvue sets and bills them, and pays you its share.
+- Turn on `BILLING_REQUIRED=1` and set `FANVUE_APP_UUID`. The site then asks Fanvue (`GET /apps/{appUuid}/subscription/me`) whether the signed-in creator has an active plan, and shows a "Choose a plan on Fanvue" page if not.
+- `PLAN_TIERS` maps each plan id to a name and a daily AI-draft cap. Prices live only in Fanvue; nothing in this code contains a price.
+- Plan changes show up on the next visit (read every 10 minutes) or at once when the webhook arrives.
+
+## The legal pages
+
+`legal/privacy.md`, `terms.md`, `support.md` and `security.md` are served at `/privacy`, `/terms`, `/support`, `/security`. They are templates that match what the app really does. Fill in nothing in the code: set `COMPANY_NAME`, `SUPPORT_EMAIL`, `SECURITY_EMAIL`, then **have a lawyer review them** (governing law, liability limits and local privacy rules are yours to decide). You can also mount your own folder and set `LEGAL_DIR`.
+
+## Operating it
+
+- **Backups:** back up the `backstage-data` volume and `SECRET_KEY` together. `docker run --rm -v backstage-data:/data -v $PWD:/out alpine tar czf /out/backstage-data.tgz /data`.
+- **Updates:** `git pull && docker compose up -d --build`. Creators' processes restart on their next visit.
+- **Capacity:** each active creator is one small Node process (about 40 to 60 MB). Idle ones stop after `IDLE_MINUTES` (default 45). `MAX_CHILDREN` caps how many run at once. Timed syncs only run while a creator's process is up.
+- **Closing sign-ups:** `SIGNUPS_OPEN=0`, or `MAX_USERS=100`.
+- **Logs:** `docker compose logs -f backstage`. Logs hold no tokens, passwords or message text.
+- **Deleting a creator:** they can do it themselves on the Account page. It removes the folder, tokens, saved data and AI key at once.
+
+## Security notes
+
+- Passwords: scrypt with a random salt. Sign-in is rate limited by address and by username.
+- Tokens, saved Fanvue data and AI keys: AES-256-GCM, a different key per creator derived from `SECRET_KEY`.
+- Sessions: random cookie (only its hash is stored), `HttpOnly`, `SameSite=Lax`, `Secure` on https.
+- Changes are accepted only from your own address (Origin check), and only your own Host name is answered.
+- Each creator runs in a separate process that holds only their own key and folder. The container runs as a non-root user with a read-only file system.
+- AI addresses must be public https (no private network addresses), so one creator cannot make your server call your internal network. `ALLOW_PRIVATE_AI=1` switches this off for a single-owner install.
+- The app is read-only on Fanvue: the requested scopes contain no `write:` permission, and no route sends a message, changes a price or publishes a post.
+
+## Known limits
+
+- Passwords can be reset only by connecting with Fanvue again (no email is sent, no email is stored).
+- The account book is one JSON file. It is fine for hundreds of creators; for thousands, replace `server/web/store.mjs` with a database.
+- Not yet tested against a live Fanvue account from a public domain. Use the Fanvue review's test credentials for a first run.

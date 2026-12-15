@@ -1,0 +1,45 @@
+# docker compose up -d --build
+# Put your settings in .env.web (copy .env.web.example). For HTTPS with a
+# certificate that renews itself, add the "https" profile:
+#   docker compose --profile https up -d --build
+
+services:
+  backstage:
+    build: .
+    image: backstage-web:latest
+    init: true
+    restart: unless-stopped
+    env_file: .env.web
+    environment:
+      DATA_DIR: /data
+      TRUST_PROXY: "1"
+    volumes:
+      - backstage-data:/data
+    ports:
+      - "${HOST_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+  caddy:
+    profiles: ["https"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [backstage]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:?set SITE_DOMAIN in the environment, for example app.example.com}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  backstage-data:
+  caddy-data:
+  caddy-config:

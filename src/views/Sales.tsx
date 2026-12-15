@@ -81,13 +81,13 @@ const funnels = [
   },
   {
     name: 'Lapsed fan return',
-    steps: ['Opener', 'Archive drop $18', 'Boudoir set $40'],
+    steps: ['Opener', 'Archive drop $18', 'Studio set $40'],
     paid: 12,
     revenue: 480,
   },
   {
     name: 'VIP weekend',
-    steps: ['Message', 'Pool clip $55', 'Bath $44'],
+    steps: ['Message', 'Pool clip $55', 'Dinner set $44'],
     paid: 9,
     revenue: 811,
   },

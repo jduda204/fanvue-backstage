@@ -1,0 +1,16 @@
+node_modules
+dist
+data-web
+.git
+.env
+.env.*
+!.env.web.example
+.fanvue-session.json
+.backstage-*.json
+*.tar.gz
+shots
+marketing/screenshots/raw
+desktop
+docs
+test
+scripts

@@ -18,7 +18,8 @@ export const DEFAULT_SCOPES = [
 ]
 
 export type FanvueAuth = {
-  appType: 'api_only'
+  appType: 'api_only' | 'off_platform'
+  web?: boolean
   configured: boolean
   connected: boolean
   redirectUri: string

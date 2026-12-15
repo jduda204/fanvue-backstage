@@ -3,7 +3,23 @@
 A local console for one Fanvue creator account. It talks to the Fanvue API only.
 No password is shared: the app uses OAuth 2.0 and keeps the tokens on this computer.
 
-## Install
+## Web edition (one site for many creators)
+
+Backstage also runs as a website that you host, with Fanvue sign-up and a username and password for later visits. It is the version to list in the Fanvue App Store as an **External** app.
+
+```bash
+cp .env.web.example .env.web      # fill in the Fanvue client, SECRET_KEY, PUBLIC_URL
+docker compose up -d --build      # or: npm run build && npm run web
+```
+
+- Creators connect with Fanvue once, then choose a username and password. Forgot it? Connect with Fanvue again.
+- Each creator runs in a separate process with their own data folder and encryption key. Tokens, saved Fanvue data and AI keys are encrypted at rest.
+- Read-only on Fanvue (no `write:` scopes). All paid access goes through Fanvue Payments; the site only checks the creator's plan.
+- Try it with made-up data and no Fanvue account: `node scripts/demo.mjs`, then open http://127.0.0.1:5950.
+
+Read next: [`docs/WEB-DEPLOY.md`](docs/WEB-DEPLOY.md) (install and run), [`docs/FANVUE-LISTING.md`](docs/FANVUE-LISTING.md) (what Fanvue checks before listing), [`docs/USER-GUIDE.md`](docs/USER-GUIDE.md) (for creators), [`marketing/`](marketing/) (listing copy, screenshots, launch posts).
+
+## Install (desktop app, Windows)
 
 1. Install [Node.js](https://nodejs.org) (LTS version).
 2. Download this folder.
@@ -102,6 +118,9 @@ clears it. A new install starts without this file, so a distributed copy has no
 account data until it connects once.
 
 ## Develop
+
+`npm test` runs the desktop server tests and the web edition's end-to-end tests (a fake Fanvue, the gateway and real per-creator processes). `python scripts/shots.py` retakes the marketing screenshots from the demo.
+
 
 ```
 npm install

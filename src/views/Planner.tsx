@@ -25,7 +25,7 @@ const STORE_KEY = 'backstage.planner'
 const EXAMPLE: Scene[] = [
   { id: 'e1', day: 0, time: '07:10', title: 'Coffee, no phone', place: 'Kitchen' },
   { id: 'e2', day: 0, time: '09:30', title: 'Gym, legs', place: 'Gym' },
-  { id: 'e3', day: 0, time: '21:00', title: 'Bath, one candle', place: 'Home' },
+  { id: 'e3', day: 0, time: '21:00', title: 'Dinner, one candle', place: 'Home' },
   { id: 'e4', day: 1, time: '08:00', title: 'Slow start', place: 'Bed' },
   { id: 'e5', day: 1, time: '14:00', title: 'Editing the new set', place: 'Desk' },
   { id: 'e6', day: 1, time: '22:30', title: 'Night drive', place: 'City' },
