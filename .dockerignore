@@ -1,3 +1,4 @@
+scripts/*
 node_modules
 dist
 data-web
@@ -13,4 +14,4 @@ marketing/screenshots/raw
 desktop
 docs
 test
-scripts
+!scripts/admin.mjs
