@@ -1,0 +1,33 @@
+# For a server that only pulls the published image (no source code on it).
+#   1. docker login ghcr.io -u jduda204        (GitHub token with read:packages)
+#   2. put this file and your settings file next to each other, then:
+#        cp .env.web.example .env.web   and edit it
+#        docker compose -f compose.server.yaml pull
+#        docker compose -f compose.server.yaml up -d
+# Pick another version with BACKSTAGE_VERSION=0.3.1 in the shell or in a file named .env.
+# If port 8080 is taken, set HOST_PORT=8085. With your own nginx on the same machine, set HOST_BIND=127.0.0.1.
+
+services:
+  backstage:
+    image: ghcr.io/jduda204/fanvue-backstage:${BACKSTAGE_VERSION:-0.3.0}
+    init: true
+    restart: unless-stopped
+    env_file: .env.web
+    environment:
+      DATA_DIR: /data
+      TRUST_PROXY: "1"
+    volumes:
+      - backstage-data:/data
+    ports:
+      - "${HOST_BIND:-0.0.0.0}:${HOST_PORT:-8080}:8080"
+    read_only: true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  backstage-data:
