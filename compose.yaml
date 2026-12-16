@@ -6,7 +6,8 @@
 services:
   backstage:
     build: .
-    image: backstage-web:latest
+    # Set BACKSTAGE_IMAGE=ghcr.io/jduda204/fanvue-backstage:latest in .env to pull the published image instead of building.
+    image: ${BACKSTAGE_IMAGE:-backstage-web:latest}
     init: true
     restart: unless-stopped
     env_file: .env.web
@@ -16,7 +17,7 @@ services:
     volumes:
       - backstage-data:/data
     ports:
-      - "${HOST_BIND:-0.0.0.0}:${HOST_PORT:-8080}:8080"
+      - "${HOST_PORT:-8080}:8080"
     read_only: true
     # Lets the container reach Ollama or LM Studio on this machine at host.docker.internal (needs ALLOW_PRIVATE_AI=1).
     extra_hosts:

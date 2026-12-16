@@ -23,6 +23,56 @@ In the Fanvue Developer Area, create an app and note its **Client ID** and **Cli
 
 Menu names follow Fanvue's documentation of 2026-12-15 and may move. See `docs/FANVUE-LISTING.md` for the full list of things Fanvue checks before it lists an app.
 
+## Publishing the image so a server can `docker pull` it
+
+The repository is private, so use GitHub Container Registry (ghcr.io), which keeps the image private too.
+
+**Automatic:** `.github/workflows/docker.yml` builds for amd64 and arm64 and pushes `ghcr.io/jduda204/fanvue-backstage` on every push to `main`, on every `v*` tag (for example `git tag v0.3.0 && git push --tags`), and from the Actions tab (Run workflow) for any branch. The image is named after the branch or tag; `latest` is the main branch.
+
+**By hand, from your PC:**
+
+```bash
+echo YOUR_GITHUB_TOKEN | docker login ghcr.io -u jduda204 --password-stdin   # token with write:packages
+docker build -t ghcr.io/jduda204/fanvue-backstage:0.3.0 -t ghcr.io/jduda204/fanvue-backstage:latest .
+docker push ghcr.io/jduda204/fanvue-backstage:0.3.0
+docker push ghcr.io/jduda204/fanvue-backstage:latest
+```
+
+**On the server** (log in once with a token that has `read:packages`), then either:
+
+```bash
+docker pull ghcr.io/jduda204/fanvue-backstage:latest
+# with compose: put BACKSTAGE_IMAGE=ghcr.io/jduda204/fanvue-backstage:latest in .env, then
+docker compose pull && docker compose up -d
+```
+
+Or run it without compose: `docker run -d --name backstage --env-file .env.web -e DATA_DIR=/data -v backstage-data:/data -p 8080:8080 --read-only --tmpfs /tmp --restart unless-stopped ghcr.io/jduda204/fanvue-backstage:latest`. To make the image public later, change its visibility under the package's settings on GitHub.
+
+## Publishing the image so a server can `docker pull` it
+
+The repository is private, so use GitHub Container Registry (ghcr.io), which keeps the image private too.
+
+**Automatic:** `.github/workflows/docker.yml` builds for amd64 and arm64 and pushes `ghcr.io/jduda204/fanvue-backstage` on every push to `main`, on every `v*` tag (for example `git tag v0.3.0 && git push --tags`), and from the Actions tab (Run workflow) for any branch. The image is named after the branch or tag; `latest` is the main branch.
+
+**By hand, from your PC:**
+
+```bash
+echo YOUR_GITHUB_TOKEN | docker login ghcr.io -u jduda204 --password-stdin   # token with write:packages
+docker build -t ghcr.io/jduda204/fanvue-backstage:0.3.0 -t ghcr.io/jduda204/fanvue-backstage:latest .
+docker push ghcr.io/jduda204/fanvue-backstage:0.3.0
+docker push ghcr.io/jduda204/fanvue-backstage:latest
+```
+
+**On the server** (log in once with a token that has `read:packages`), then either:
+
+```bash
+docker pull ghcr.io/jduda204/fanvue-backstage:latest
+# with compose: put BACKSTAGE_IMAGE=ghcr.io/jduda204/fanvue-backstage:latest in .env, then
+docker compose pull && docker compose up -d
+```
+
+Or without compose: `docker run -d --name backstage --env-file .env.web -e DATA_DIR=/data -v backstage-data:/data -p 8080:8080 --read-only --tmpfs /tmp --restart unless-stopped ghcr.io/jduda204/fanvue-backstage:latest`. To make the image public later, change its visibility under the package's settings on GitHub.
+
 ## Using your own nginx instead of Caddy
 
 Caddy is optional: it is only started by `docker compose --profile https up`. Run plain `docker compose up -d --build` and put any reverse proxy in front. Use `deploy/nginx.conf` as the starting point. What the app needs from the proxy:
@@ -30,7 +80,7 @@ Caddy is optional: it is only started by `docker compose --profile https up`. Ru
 - HTTPS in front, and `PUBLIC_URL=https://YOUR-DOMAIN` in `.env.web` (Fanvue and the secure login cookie need it).
 - The original `Host` header passed through (`proxy_set_header Host $host`). A different Host gets a 421.
 - `TRUST_PROXY=1`, and `X-Forwarded-For` set to the visitor address, so rate limits see real visitors. Set it only when a proxy you control is in front; otherwise visitors could fake their address.
-- Port 8080 reachable only from the proxy. If nginx runs on the same machine, set `HOST_BIND=127.0.0.1` in `.env.web` so only nginx can reach it.
+- Port 8080 reachable only from the proxy. Set `HOST_PORT` or bind it to 127.0.0.1 if nginx runs on the same machine.
 - No path prefix: serve the site at the root of its own domain or subdomain.
 
 ## Operator tools
