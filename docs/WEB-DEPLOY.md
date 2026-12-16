@@ -23,6 +23,16 @@ In the Fanvue Developer Area, create an app and note its **Client ID** and **Cli
 
 Menu names follow Fanvue's documentation of 2026-12-15 and may move. See `docs/FANVUE-LISTING.md` for the full list of things Fanvue checks before it lists an app.
 
+## Using your own nginx instead of Caddy
+
+Caddy is optional: it is only started by `docker compose --profile https up`. Run plain `docker compose up -d --build` and put any reverse proxy in front. Use `deploy/nginx.conf` as the starting point. What the app needs from the proxy:
+
+- HTTPS in front, and `PUBLIC_URL=https://YOUR-DOMAIN` in `.env.web` (Fanvue and the secure login cookie need it).
+- The original `Host` header passed through (`proxy_set_header Host $host`). A different Host gets a 421.
+- `TRUST_PROXY=1`, and `X-Forwarded-For` set to the visitor address, so rate limits see real visitors. Set it only when a proxy you control is in front; otherwise visitors could fake their address.
+- Port 8080 reachable only from the proxy. If nginx runs on the same machine, set `HOST_BIND=127.0.0.1` in `.env.web` so only nginx can reach it.
+- No path prefix: serve the site at the root of its own domain or subdomain.
+
 ## Operator tools
 
 ```bash
