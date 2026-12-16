@@ -25,7 +25,7 @@ const DIST = join(ROOT, 'dist')
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
-  '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
+  '.webp': 'image/webp', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon', '.woff2': 'font/woff2',
 }
 const sanitizeSlug = (v) => String(v ?? '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
@@ -464,7 +464,7 @@ export function createGateway(config = loadConfig()) {
       const page = legal(path.slice(1), titles[path])
       return page ? html(res, 200, page) : json(res, 404, { error: 'not_found' })
     }
-    if (get && (path.startsWith('/assets/') || path === '/favicon.ico' || /\.(png|svg|webp|jpg|woff2)$/.test(path))) {
+    if (get && (path.startsWith('/assets/') || path === '/favicon.ico' || /\.(png|svg|webp|jpg|woff2|webmanifest)$/.test(path))) {
       if (sendStatic(res, path)) return
     }
 

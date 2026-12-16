@@ -53,3 +53,11 @@ If the site is billed, you choose a plan in the Fanvue App Store. Fanvue handles
 ## Help
 
 Write to the support address in the site footer.
+
+## Open it like an app
+
+Backstage can be installed as an app, with its own window and its own icon, instead of a browser tab.
+
+- **Chrome or Edge:** open the site, then choose the Install icon at the right end of the address bar (or the three-dot menu, Cast, save and share, Install page as app). A shortcut appears on your desktop and in the Start menu.
+- **Windows shortcut without installing:** run `powershell -ExecutionPolicy Bypass -File scripts\app-shortcut.ps1 -Url https://YOUR-DOMAIN`. It makes a desktop shortcut that opens the site in a window with no tabs or address bar. Add `-StartMenu` for the Start menu too.
+- **Installed-app shortcut:** after installing once, Chrome's shortcut looks like `chrome_proxy.exe --profile-directory=Default --app-id=...`. The id is made by Chrome on your computer; pass it to the script with `-AppId` to make more copies.

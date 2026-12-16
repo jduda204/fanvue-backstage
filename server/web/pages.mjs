@@ -7,7 +7,7 @@ export const esc = (v) =>
 
 export function layout(config, title, body, { wide = false } = {}) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · ${esc(config.productName)}</title><link rel="icon" href="/favicon.ico"><link rel="stylesheet" href="/web/site.css"></head>
+<title>${esc(title)} · ${esc(config.productName)}</title><link rel="icon" href="/favicon.ico"><link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#14110e"><link rel="stylesheet" href="/web/site.css"></head>
 <body><header class="top"><div class="logo">B</div><div class="brand">${esc(config.productName)}</div></header>
 <main${wide ? '' : ''}>${body}</main>
 <footer><span>© ${new Date().getFullYear()} ${esc(config.company)}</span><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/support">Support</a><a href="/security">Security</a><a href="${esc(config.appUrl)}">Find ${esc(config.productName)} in the Fanvue App Store</a></footer></body></html>`
